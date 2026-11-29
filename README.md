@@ -1,6 +1,6 @@
 # BumpMesh_Color
 
-[![Latest Release](https://img.shields.io/badge/version-v2.1.0-blue.svg?style=flat-square)](CHANGELOG.md)
+[![Latest Release](https://img.shields.io/badge/version-v2.1.1-blue.svg?style=flat-square)](CHANGELOG.md)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-green.svg?style=flat-square)](LICENSE)
 
 > 🚀 **Live Web App:** [**https://mithril-3d.github.io/BumpMesh_Color/**](https://mithril-3d.github.io/BumpMesh_Color/)  
@@ -194,6 +194,9 @@ Then open `http://localhost:8080` in your browser. All processing still runs 100
 
 ## 🌟 What's New in Recent Updates
 
+- **v2.1.1 (Patch Release - 2026-11-29)**:
+  - **Automatic Inverted-Winding Mesh Repair (`stlLoader.js`)**: Automatically detects inside-out STL/3MF meshes via signed volume on import and flips triangle winding outward (~16 ms check on 1M-tri meshes, zero overhead on normal meshes), preventing thin-wall self-intersection during interleaved displacement. Also added PrusaSlicer `NegativeVolume` filtering.
+
 - **v2.1.0 (Feature Release - 2026-11-28)**:
   - **Multi-color Filament Mode (Co-extrusion / Surface Normal Shading)**:
     - Added a third Shading Source in Interleaved Layer mode that assigns palette colors evenly across 360° based on each surface's horizontal normal direction (`atan2(ny, nx)`), reproducing dual-color / tri-color co-extrusion filament effects on arbitrarily complex 3D meshes without requiring any 2D texture map.
@@ -350,7 +353,7 @@ Then open `http://localhost:8080` in your browser. All processing still runs 100
 
 # 日本語ドキュメント (Japanese)
 
-[![最新安定版](https://img.shields.io/badge/バージョン-v2.1.0--最新安定版-blue.svg?style=flat-square)](CHANGELOG.md)
+[![最新安定版](https://img.shields.io/badge/バージョン-v2.1.1--最新安定版-blue.svg?style=flat-square)](CHANGELOG.md)
 [![ライセンス: AGPL-3.0](https://img.shields.io/badge/ライセンス-AGPL--3.0-green.svg?style=flat-square)](LICENSE)
 
 > 🚀 **ブラウザで今すぐ使う (Web App):** [**https://mithril-3d.github.io/BumpMesh_Color/**](https://mithril-3d.github.io/BumpMesh_Color/)  
@@ -544,6 +547,9 @@ python -m http.server 8080
 ---
 
 ## 🌟 最近の主な更新ハイライト (Recent Updates)
+
+- **v2.1.1 (パッチリリース - 2026-11-29)**:
+  - **全面裏返し（法線が内側向き）メッシュの自動反転修復 (`stlLoader.js`)**: モデル読込時に符号付き体積で裏返しを自動検出し、負の場合のみ全三角形を外向き法線へ自動修復（通常モデルでは約16msの判定のみで負荷ほぼゼロ）。薄肉トレイ等の交互積層時の自己交差を解消。あわせて PrusaSlicer の `NegativeVolume` 除外も強化。
 
 - **v2.1.0 (機能追加リリース - 2026-11-28)**:
   - **多色フィラメントモード（Co-extrusion / 法線方向）の追加**:

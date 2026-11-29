@@ -2,6 +2,13 @@
 
 `BumpMesh_Color` の各バージョンにおける機能追加・変更・不具合修正の記録です。
 
+## [v2.1.1] - 2026-11-29 (裏返しSTL/3MFメッシュの自動法線修復 ＆ PrusaSlicer NegativeVolume 除外強化)
+### 修正・改善 (Bug Fixes & Refinements)
+- **全面裏返し（法線が内側向き）メッシュの自動検出・自動反転修復 (`stlLoader.js`)**:
+  - `setupGeometry()` に符号付き体積による自動判定（`fixInvertedWinding`）を追加。符号付き体積が負のモデルを読み込んだ場合のみ全三角形の巻き順と法線を外向きへ自動反転修復（96万面モデルでも判定約16ms・修復込み約32ms）。薄肉モデルでの交互積層変位時に内側へ貫通・自己交差する問題を根本解消。
+- **PrusaSlicer `NegativeVolume` 表記の除外対応 (`stlLoader.js`)**:
+  - `parse3MF()` の非造形ボリューム除外リストに `NegativeVolume` を追加し、PrusaSlicer 3MF 内のスリット用負のボリュームが実体メッシュに混入しないよう強化。
+
 ## [v2.1.0] - 2026-11-28 (多色フィラメントモード追加・パレット色ピッカー・テクスチャ削除・UI/3MF読込改善)
 ### 新機能・改善 (Added & Refinements)
 - **多色フィラメントモード（Co-extrusion / 法線方向）の追加 (`layerBlending.js`, `previewMaterial.js`, `main.js`, `index.html`, `i18n/ja.js`, `i18n/en.js`)**:

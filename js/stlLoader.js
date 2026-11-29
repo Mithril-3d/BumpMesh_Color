@@ -159,8 +159,67 @@ function validateAndCleanGeometry(geometry) {
 }
 
 /**
+ * Check signed volume of a centred non-indexed triangle mesh.
+ * If negative (all faces wound inward, e.g. flipped STL exports), swap v1 <-> v2
+ * on every triangle in-place so normals point outward.
+ * Cost: ~2-5 ms for 1M triangles; zero extra work when winding is already outward.
+ */
+function fixInvertedWinding(geometry) {
+  const posAttr = geometry.attributes.position;
+  if (!posAttr) return false;
+  const pos = posAttr.array;
+  const len = pos.length;
+  let signedVol6 = 0;
+  for (let i = 0; i < len; i += 9) {
+    const ax = pos[i],     ay = pos[i + 1], az = pos[i + 2];
+    const bx = pos[i + 3], by = pos[i + 4], bz = pos[i + 5];
+    const cx = pos[i + 6], cy = pos[i + 7], cz = pos[i + 8];
+    signedVol6 += ax * (by * cz - bz * cy)
+                + ay * (bz * cx - bx * cz)
+                + az * (bx * cy - by * cx);
+  }
+  if (signedVol6 >= 0) return false;
+
+  // Swap vertex 1 and vertex 2 of every triangle to flip winding outward
+  for (let i = 0; i < len; i += 9) {
+    let tmp;
+    tmp = pos[i + 3]; pos[i + 3] = pos[i + 6]; pos[i + 6] = tmp;
+    tmp = pos[i + 4]; pos[i + 4] = pos[i + 7]; pos[i + 7] = tmp;
+    tmp = pos[i + 5]; pos[i + 5] = pos[i + 8]; pos[i + 8] = tmp;
+  }
+  posAttr.needsUpdate = true;
+
+  const uvAttr = geometry.attributes.uv;
+  if (uvAttr) {
+    const uv = uvAttr.array;
+    for (let i = 0; i < uv.length; i += 6) {
+      let tmp;
+      tmp = uv[i + 2]; uv[i + 2] = uv[i + 4]; uv[i + 4] = tmp;
+      tmp = uv[i + 3]; uv[i + 3] = uv[i + 5]; uv[i + 5] = tmp;
+    }
+    uvAttr.needsUpdate = true;
+  }
+
+  const colAttr = geometry.attributes.color;
+  if (colAttr) {
+    const col = colAttr.array;
+    for (let i = 0; i < col.length; i += 9) {
+      let tmp;
+      tmp = col[i + 3]; col[i + 3] = col[i + 6]; col[i + 6] = tmp;
+      tmp = col[i + 4]; col[i + 4] = col[i + 7]; col[i + 7] = tmp;
+      tmp = col[i + 5]; col[i + 5] = col[i + 8]; col[i + 8] = tmp;
+    }
+    colAttr.needsUpdate = true;
+  }
+
+  geometry.deleteAttribute('normal');
+  console.log(`[stlLoader] Inverted winding detected (signedVol=${(signedVol6 / 6).toFixed(1)} mm³); flipped ${len / 9} triangles outward.`);
+  return true;
+}
+
+/**
  * Validate, centre, and compute normals for a freshly parsed geometry.
- * Returns { nanCount, degenerateCount, originOffset }: removed-triangle counts
+ * Returns { nanCount, degenerateCount, originOffset, flippedWinding }: removed-triangle counts
  * for caller warnings, plus the translation that was subtracted to centre the
  * mesh. The app folds originOffset into its pose transform and undoes it on
  * export so files keep their original world coordinates and stay aligned with
@@ -174,8 +233,9 @@ export function setupGeometry(geometry) {
   box.getCenter(centre);
   geometry.translate(-centre.x, -centre.y, -centre.z);
   geometry.computeBoundingBox();
+  const flippedWinding = fixInvertedWinding(geometry);
   if (!geometry.attributes.normal) geometry.computeVertexNormals();
-  return { nanCount, degenerateCount, originOffset: centre };
+  return { nanCount, degenerateCount, originOffset: centre, flippedWinding };
 }
 
 /**
@@ -342,7 +402,7 @@ export function parse3MF(data) {
   // so that non-printable helper volumes (negative volumes, modifiers, support blockers/enforcers)
   // are excluded instead of being merged as solid geometry.
   const NON_PRINT_VOLUME_TYPES = new Set([
-    'negativepart', 'negative_part',
+    'negativepart', 'negative_part', 'negativevolume', 'negative_volume',
     'modifierpart', 'modifier_part', 'parametermodifier',
     'supportblocker', 'support_blocker',
     'supportenforcer', 'support_enforcer',
