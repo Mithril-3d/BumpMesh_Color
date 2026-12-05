@@ -1,6 +1,6 @@
 # BumpMesh_Color
 
-[![Latest Release](https://img.shields.io/badge/version-v2.1.1-blue.svg?style=flat-square)](CHANGELOG.md)
+[![Latest Release](https://img.shields.io/badge/version-v2.2.0-blue.svg?style=flat-square)](CHANGELOG.md)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-green.svg?style=flat-square)](LICENSE)
 
 > 🚀 **Live Web App:** [**https://mithril-3d.github.io/BumpMesh_Color/**](https://mithril-3d.github.io/BumpMesh_Color/)  
@@ -194,6 +194,12 @@ Then open `http://localhost:8080` in your browser. All processing still runs 100
 
 ## 🌟 What's New in Recent Updates
 
+- **v2.2.0 (Feature Release - 2026-12-05)**:
+  - **Sublayer Staircase Option for Interleaved Layering (`sublayerSlicing.js`, `main.js`, `index.html`, `i18n/`)**:
+    - Separates **modeling pitch** (e.g. `0.20 mm`) from **color sublayer pitch** (`modeling pitch / color count`, e.g. `0.10 mm` for 2 colors) so every modeling step shares the exact same base XY contour across its stacked color sublayers. Eliminates zebra striping on gentle slopes and curved surfaces while preserving full XY displacement ("振り重ね").
+    - Uses a fast single-pass 2D contour slicer + hole-aware Earcut capping (`THREE.ShapeUtils.triangulateShape`) with adaptive contour simplification and 0.5 µm slab separation to guarantee 0 non-manifold edges on arbitrary high-poly STLs (holes, multiple islands, busts).
+    - Adds an independent **Surface-Exposed Tool (Top)** selector (decoupled from palette shading order), automatic **Slicer Layer Height** calculation, a **≤ 0.04 mm printer-limit warning** with recommended minimum modeling pitch, and full localization across all 14 supported languages.
+
 - **v2.1.1 (Patch Release - 2026-11-29)**:
   - **Automatic Inverted-Winding Mesh Repair (`stlLoader.js`)**: Automatically detects inside-out STL/3MF meshes via signed volume on import and flips triangle winding outward (~16 ms check on 1M-tri meshes, zero overhead on normal meshes), preventing thin-wall self-intersection during interleaved displacement. Also added PrusaSlicer `NegativeVolume` filtering.
 
@@ -353,7 +359,7 @@ Then open `http://localhost:8080` in your browser. All processing still runs 100
 
 # 日本語ドキュメント (Japanese)
 
-[![最新安定版](https://img.shields.io/badge/バージョン-v2.1.1--最新安定版-blue.svg?style=flat-square)](CHANGELOG.md)
+[![最新安定版](https://img.shields.io/badge/バージョン-v2.2.0--最新安定版-blue.svg?style=flat-square)](CHANGELOG.md)
 [![ライセンス: AGPL-3.0](https://img.shields.io/badge/ライセンス-AGPL--3.0-green.svg?style=flat-square)](LICENSE)
 
 > 🚀 **ブラウザで今すぐ使う (Web App):** [**https://mithril-3d.github.io/BumpMesh_Color/**](https://mithril-3d.github.io/BumpMesh_Color/)  
@@ -547,6 +553,12 @@ python -m http.server 8080
 ---
 
 ## 🌟 最近の主な更新ハイライト (Recent Updates)
+
+- **v2.2.0 (機能追加リリース - 2026-12-05)**:
+  - **交互積層（振り重ね）向け「サブレイヤー階段化（曲面・斜面の縞防止）」オプションを追加 (`sublayerSlicing.js`, `main.js`, `index.html`, `i18n/`)**:
+    - **造形ピッチ**（例: `0.20mm`）ごとにモデルの XY 輪郭を階段状に揃え、その 1 段の内部を **色ピッチ（造形ピッチ ÷ 色数、例: 2色で `0.10mm`）** の薄いサブレイヤーで積み上げることで、曲面や緩やかな斜面でのゼブラ縞を解消しつつ振り重ね変位を適用可能に。
+    - 1パス水平断面抽出＋穴あき対応 2D 三角化（Earcut）＋適応的輪郭間引きにより、高精細な彫刻・胸像や穴あき任意 STL でも高速・完全水密（非多様体エッジ 0）にマルチツール 3MF を出力。
+    - 陰影の明暗順（パレット順）から独立した **「表面（上面）に露出するツール」プルダウン**、スライサー設定用レイヤー高さの自動計算表示、色ピッチが **0.04mm 以下（プリンタ限界）** になる場合の推奨造形ピッチ警告、および全 14 言語の多言語対応を実装。
 
 - **v2.1.1 (パッチリリース - 2026-11-29)**:
   - **全面裏返し（法線が内側向き）メッシュの自動反転修復 (`stlLoader.js`)**: モデル読込時に符号付き体積で裏返しを自動検出し、負の場合のみ全三角形を外向き法線へ自動修復（通常モデルでは約16msの判定のみで負荷ほぼゼロ）。薄肉トレイ等の交互積層時の自己交差を解消。あわせて PrusaSlicer の `NegativeVolume` 除外も強化。

@@ -99,7 +99,7 @@
       <div class="logo-text">
         <div class="logo-title">
           <span>BumpMesh_Color</span>
-          <span id="app-version" class="app-version">v2.1.1</span>
+          <span id="app-version" class="app-version">v2.2.0</span>
         </div>
         <div class="logo-subtitle">
           by <a href="https://x.com/Mithril_MEX" target="_blank" rel="noopener noreferrer">@Mithril_MEX</a>
@@ -591,6 +591,27 @@
               <label for="interleaved-layer-thickness" data-i18n="color.layerThickness" data-i18n-title="color.layerThicknessTitle" title="各ツールの1層あたりの厚み（スライサーの積層ピッチに合わせます）">積層厚み (mm)</label>
               <input type="range" id="interleaved-layer-thickness" min="0.04" max="1.00" step="0.02" value="0.20" />
               <span class="val" id="interleaved-layer-thickness-val">0.20</span>
+            </div>
+
+            <div class="form-row color-accent-row" id="interleaved-sublayer-staircase-row" style="margin-bottom:8px;">
+              <label for="interleaved-sublayer-staircase" style="cursor:pointer;display:flex;align-items:center;gap:6px;" data-i18n-title="color.sublayerStaircaseTitle" title="造形ピッチ（積層厚み）ごとにXY輪郭を階段状に揃え、その1段を色数で割った薄いサブレイヤーで交互積層します。曲面・斜面でのゼブラ縞を防ぎます。">
+                <input type="checkbox" id="interleaved-sublayer-staircase" style="cursor:pointer;">
+                <span data-i18n="color.sublayerStaircase" class="color-accent-label">サブレイヤー階段化（曲面・斜面の縞防止）</span>
+              </label>
+            </div>
+            <div id="interleaved-sublayer-info" class="hidden color-accent-box" style="margin-bottom:8px;padding:8px 10px;font-size:11px;line-height:1.5;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
+                <span data-i18n="color.sublayerSlicerPitch">スライサー設定レイヤー高さ:</span>
+                <strong id="interleaved-sublayer-slicer-val" style="color:var(--accent-color, #4dabf7);">0.10 mm</strong>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <label for="interleaved-sublayer-top-tool" data-i18n="color.sublayerTopTool" style="margin:0;">表面（上面）に露出するツール:</label>
+                <span style="display:inline-flex;align-items:center;gap:5px;">
+                  <span id="interleaved-sublayer-top-swatch" style="display:inline-block;width:11px;height:11px;border-radius:2px;background:#ffffff;border:1px solid rgba(255,255,255,0.45);flex-shrink:0;"></span>
+                  <select id="interleaved-sublayer-top-tool" class="interleaved-select" style="width:auto;min-width:86px;padding:2px 6px;font-size:11px;"></select>
+                </span>
+              </div>
+              <div id="interleaved-sublayer-warn" class="hidden" style="margin-top:6px;padding:5px 7px;border-radius:4px;background:rgba(255,82,82,0.16);border:1px solid rgba(255,82,82,0.45);color:#ff8a80;font-weight:600;"></div>
             </div>
 
             <div class="form-row slider-row" style="margin-bottom:8px;">

@@ -57,6 +57,7 @@ import {
   generateInterleavedTable
 } from './layerBlending.js?v=20261128_01';
 import { sliceMeshWatertight, applyLayerAlignedDisplacement } from './layerSlicing.js?v=20261128_01';
+import { generateSublayerStaircaseMesh } from './sublayerSlicing.js?v=20261205_03';
 import { generateWeaveRubberBandTube } from './weaveTubeGenerator.js?v=20261122_17';
 import { sampleRGBBilinear } from './displacement.js?v=20260929_130';
 import { buildAdjacency, bucketFill,
@@ -1202,6 +1203,13 @@ const interleavedColorCountSlider     = document.getElementById('interleaved-col
 const interleavedColorCountVal        = document.getElementById('interleaved-color-count-val');
 const interleavedLayerThicknessSlider = document.getElementById('interleaved-layer-thickness');
 const interleavedLayerThicknessVal    = document.getElementById('interleaved-layer-thickness-val');
+const interleavedSublayerStaircaseRow = document.getElementById('interleaved-sublayer-staircase-row');
+const interleavedSublayerStaircaseChk = document.getElementById('interleaved-sublayer-staircase');
+const interleavedSublayerInfoBox      = document.getElementById('interleaved-sublayer-info');
+const interleavedSublayerSlicerVal    = document.getElementById('interleaved-sublayer-slicer-val');
+const interleavedSublayerTopSwatch    = document.getElementById('interleaved-sublayer-top-swatch');
+const interleavedSublayerTopToolSel   = document.getElementById('interleaved-sublayer-top-tool');
+const interleavedSublayerWarn         = document.getElementById('interleaved-sublayer-warn');
 const interleavedConvexAmpSlider      = document.getElementById('interleaved-convex-amp');
 const interleavedConvexAmpVal         = document.getElementById('interleaved-convex-amp-val');
 const interleavedConcaveAmpSlider     = document.getElementById('interleaved-concave-amp');
@@ -2847,6 +2855,8 @@ function renderInterleavedUI() {
 
   // Pass parameters to settings for preview and export
   settings.interleavedThickness   = thickness;
+  settings.interleavedSublayerStaircase = !!interleavedSettings.sublayerStaircase;
+  settings.interleavedSublayerTopTool = interleavedSettings.sublayerTopTool ?? null;
   settings.interleavedConvex      = interleavedSettings.convexAmp;
   settings.interleavedConcave     = interleavedSettings.concaveAmp;
   settings.interleavedEnableBaseDisplacement = !!interleavedSettings.enableBaseDisplacement;
@@ -2891,6 +2901,68 @@ function renderInterleavedUI() {
 
   if (interleavedProfileModeSelect) {
     interleavedProfileModeSelect.value = String(interleavedSettings.profileMode ?? 0);
+  }
+
+  // Sublayer staircase UI visibility, slicer layer height guide, top tool display, and <=0.04mm warning
+  {
+    const isWeaveTubeProfile = (interleavedSettings.profileMode === 2 || interleavedSettings.profileMode === 3 || interleavedSettings.profileMode === 4 || interleavedSettings.profileMode === 5);
+    const sublayerAllowed = !isWeaveTubeProfile;
+    const sublayerOn = sublayerAllowed && !!interleavedSettings.sublayerStaircase;
+    if (interleavedSublayerStaircaseRow) {
+      interleavedSublayerStaircaseRow.classList.toggle('hidden', !sublayerAllowed);
+    }
+    if (interleavedSublayerStaircaseChk) {
+      interleavedSublayerStaircaseChk.checked = !!interleavedSettings.sublayerStaircase;
+    }
+    if (interleavedSublayerInfoBox) {
+      interleavedSublayerInfoBox.classList.toggle('hidden', !sublayerOn);
+      if (sublayerOn) {
+        const colorCount = Math.max(1, toolIds.length);
+        const subPitch = thickness / colorCount;
+        const subPitchStr = (Math.abs(subPitch * 100 - Math.round(subPitch * 100)) < 1e-4)
+          ? subPitch.toFixed(2)
+          : subPitch.toFixed(3);
+        if (interleavedSublayerSlicerVal) {
+          interleavedSublayerSlicerVal.textContent = `${subPitchStr} mm`;
+        }
+        const uniqueToolIds = [...new Set(toolIds)];
+        if (interleavedSettings.sublayerTopTool == null || !uniqueToolIds.includes(interleavedSettings.sublayerTopTool)) {
+          interleavedSettings.sublayerTopTool = uniqueToolIds[0] ?? 1;
+        }
+        const topToolId = interleavedSettings.sublayerTopTool;
+        settings.interleavedSublayerTopTool = topToolId;
+        const topEntry = palette.find(p => p.toolId === topToolId);
+        const topHex = topEntry ? (topEntry.hex || `rgb(${(topEntry.color || [128,128,128]).join(',')})`) : '#888888';
+        if (interleavedSublayerTopSwatch) {
+          interleavedSublayerTopSwatch.style.background = topHex;
+        }
+        if (interleavedSublayerTopToolSel) {
+          const desiredKeys = uniqueToolIds.join(',');
+          if (interleavedSublayerTopToolSel.dataset.toolKeys !== desiredKeys) {
+            interleavedSublayerTopToolSel.innerHTML = '';
+            uniqueToolIds.forEach((tid) => {
+              const opt = document.createElement('option');
+              opt.value = String(tid);
+              opt.textContent = `Tool ${tid}`;
+              interleavedSublayerTopToolSel.appendChild(opt);
+            });
+            interleavedSublayerTopToolSel.dataset.toolKeys = desiredKeys;
+          }
+          interleavedSublayerTopToolSel.value = String(topToolId);
+        }
+        if (interleavedSublayerWarn) {
+          const isTooThin = (subPitch <= 0.04 + 1e-6);
+          interleavedSublayerWarn.classList.toggle('hidden', !isTooThin);
+          if (isTooThin) {
+            const minShapePitch = Math.floor((0.04 * colorCount) / 0.02 + 1 + 1e-6) * 0.02;
+            const warnTemplate = t('color.sublayerLimitWarn', { sub: subPitchStr, min: minShapePitch.toFixed(2) });
+            interleavedSublayerWarn.textContent = (warnTemplate && warnTemplate !== 'color.sublayerLimitWarn')
+              ? warnTemplate
+              : `⚠ 色ピッチが ${subPitchStr}mm（0.04mm以下・プリンタ限界）になります。造形ピッチを ${minShapePitch.toFixed(2)}mm 以上にしてください。`;
+          }
+        }
+      }
+    }
   }
 
   if (interleavedWeaveContainer) {
@@ -3107,6 +3179,24 @@ function initInterleavedEvents() {
       interleavedSettings.enableBaseDisplacement = !!e.target.checked;
       renderInterleavedUI();
       updatePreview();
+    });
+  }
+
+  if (interleavedSublayerStaircaseChk) {
+    interleavedSublayerStaircaseChk.addEventListener('change', (e) => {
+      interleavedSettings.sublayerStaircase = !!e.target.checked;
+      renderInterleavedUI();
+      updatePreview();
+    });
+  }
+
+  if (interleavedSublayerTopToolSel) {
+    interleavedSublayerTopToolSel.addEventListener('change', (e) => {
+      const parsed = parseInt(e.target.value, 10);
+      if (!isNaN(parsed)) {
+        interleavedSettings.sublayerTopTool = parsed;
+        renderInterleavedUI();
+      }
     });
   }
 
@@ -8206,9 +8296,12 @@ async function handleExport(format = 'stl') {
     // maintaining sub-layer printer nozzle precision (>170 radial facets on cylinders).
     const isWeaveMode = isLayerBlendMode && (interleavedSettings.profileMode === 2 || interleavedSettings.profileMode === 3 || interleavedSettings.profileMode === 4 || interleavedSettings.profileMode === 5);
     const isModulatedMode = isLayerBlendMode && (interleavedSettings.profileMode === 6);
-    const effectiveRefineLength = (isWeaveMode || isModulatedMode)
-      ? Math.max(0.18, Math.min(settings.refineLength, (interleavedSettings.weavePitch || 1.6) / 4.0))
-      : (isLayerBlendMode ? Math.max(settings.refineLength, 0.6) : settings.refineLength);
+    const isSublayerBypassRefine = isLayerBlendMode && !isWeaveMode && !!interleavedSettings.sublayerStaircase && !interleavedSettings.enableBaseDisplacement;
+    const effectiveRefineLength = isSublayerBypassRefine
+      ? 999.0
+      : ((isWeaveMode || isModulatedMode)
+        ? Math.max(0.18, Math.min(settings.refineLength, (interleavedSettings.weavePitch || 1.6) / 4.0))
+        : (isLayerBlendMode ? Math.max(settings.refineLength, 0.6) : settings.refineLength));
 
     const effectiveSettings = {
       ...settings,
@@ -8216,6 +8309,8 @@ async function handleExport(format = 'stl') {
       colorSubMode: currentColorSubMode,
       palette: currentColorPalette,
       interleavedThickness: interleavedSettings.layerThickness || 0.20,
+      interleavedSublayerStaircase: !!interleavedSettings.sublayerStaircase,
+      interleavedSublayerTopTool: interleavedSettings.sublayerTopTool ?? null,
       interleavedConvex: isLayerBlendMode ? 0.0 : (interleavedSettings.convexAmp ?? 0.35),
       interleavedConcave: isLayerBlendMode ? 0.0 : (interleavedSettings.concaveAmp ?? 0.00),
       interleavedProfileMode: interleavedSettings.profileMode ?? 0,
@@ -8363,11 +8458,12 @@ async function handleExport(format = 'stl') {
         const totalLayers = Math.max(1, Math.ceil(groundedMaxZ / thickness) + 1);
 
         const isWeaveMode = (effectiveSettings.interleavedProfileMode === 2 || effectiveSettings.interleavedProfileMode === 3 || effectiveSettings.interleavedProfileMode === 4 || effectiveSettings.interleavedProfileMode === 5);
+        const isSublayerStaircase = !isWeaveMode && !!effectiveSettings.interleavedSublayerStaircase;
 
-        // 3. Slice all triangles at exact layer boundaries for non-weave modes (flat step, louver, modulated)
+        // 3. Slice all triangles at exact layer boundaries for non-weave, non-sublayer modes (flat step, louver, modulated)
         const cutOffset = 0.005;
         let sliced = null;
-        if (!isWeaveMode) {
+        if (!isWeaveMode && !isSublayerStaircase) {
           sliced = sliceMeshWatertight(pos, result.normals, groundedMinZ + cutOffset, thickness, totalLayers, result.excludeWeights || null);
         }
 
@@ -8446,7 +8542,7 @@ async function handleExport(format = 'stl') {
 
         const exportPalette = currentColorPalette || [];
         const toolIds = exportPalette && exportPalette.length > 0
-          ? [...new Set(exportPalette.map(p => p.toolId))].sort((a, b) => a - b)
+          ? [...new Set(exportPalette.map(p => p.toolId))]
           : [1, 2];
 
         const tmax = Math.max(exportEntry.width, exportEntry.height, 1);
@@ -8775,6 +8871,36 @@ async function handleExport(format = 'stl') {
           triTools = (tube.tools && tube.tools.length > triCount)
             ? tube.tools.subarray(0, triCount)
             : tube.tools;
+        } else if (isSublayerStaircase) {
+          // 🪜 サブレイヤー階段化（造形ピッチ = thickness、色ピッチ = thickness / 色数）
+          const subMesh = generateSublayerStaircaseMesh({
+            positions: pos,
+            normals: result.normals,
+            excludeWeights: result.excludeWeights || null,
+            minZ: groundedMinZ,
+            maxZ: groundedMaxZ,
+            shapePitch: thickness,
+            toolIds,
+            topToolId: effectiveSettings.interleavedSublayerTopTool ?? null,
+            convexVal: convexAmp,
+            concaveVal: concaveAmp,
+            profileMode: effectiveSettings.interleavedProfileMode,
+            shadingMode: effectiveSettings.interleavedShadingMode,
+            sampleFn,
+            untexturedTool,
+            exclusionMode,
+            weaveParams: {
+              pitch: Math.max(0.2, effectiveSettings.interleavedWeavePitch ?? 1.60),
+              amp: Math.max(0.01, effectiveSettings.interleavedWeaveAmp ?? 0.60),
+              profileMode: effectiveSettings.interleavedProfileMode,
+              bounds: currentBounds,
+              toolWeaveModes: interleavedSettings.toolWeaveModes,
+              flatAmpScale: effectiveSettings.interleavedFlatAmpScale ?? interleavedSettings.flatAmpScale ?? 1.0,
+            },
+          });
+          finalPositions = subMesh.positions;
+          finalNormals = subMesh.normals;
+          triTools = subMesh.triTools;
         } else {
           // 通常のフラット段差 (Profile 0) / 45°ルーバー (Profile 1)
           const aligned = applyLayerAlignedDisplacement(
@@ -9459,6 +9585,8 @@ function getSettingsSnapshot() {
 
   // Interleaved Layer Blending state
   snap.interleavedThickness   = interleavedSettings.layerThickness;
+  snap.interleavedSublayerStaircase = !!interleavedSettings.sublayerStaircase;
+  snap.interleavedSublayerTopTool = interleavedSettings.sublayerTopTool ?? null;
   snap.interleavedConvex      = interleavedSettings.convexAmp;
   snap.interleavedConcave     = interleavedSettings.concaveAmp;
   snap.interleavedProfileMode = interleavedSettings.profileMode;
@@ -9782,6 +9910,13 @@ function applySettingsSnapshot(snap) {
       interleavedLayerThicknessSlider.value = snap.interleavedThickness;
       if (interleavedLayerThicknessVal) interleavedLayerThicknessVal.textContent = snap.interleavedThickness.toFixed(2);
     }
+  }
+  if (snap.interleavedSublayerStaircase != null) {
+    interleavedSettings.sublayerStaircase = !!snap.interleavedSublayerStaircase;
+    if (interleavedSublayerStaircaseChk) interleavedSublayerStaircaseChk.checked = !!snap.interleavedSublayerStaircase;
+  }
+  if (snap.interleavedSublayerTopTool != null) {
+    interleavedSettings.sublayerTopTool = snap.interleavedSublayerTopTool;
   }
   if (snap.interleavedConvex != null) {
     interleavedSettings.convexAmp = snap.interleavedConvex;
