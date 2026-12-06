@@ -478,6 +478,8 @@ export default {
   "gallery.turntable": "ターンテーブル",
   "gallery.turntableTitle": "閲覧中にモデルをゆっくり回転させます",
   "ui.toggleSidebar": "サイドバーの表示／非表示",
+  "ui.hidePanel": "パネルを閉じる（3D拡大）",
+  "ui.showPanel": "設定パネルを開く",
   "gallery.favCount": "お気に入り {n}",
   "gallery.addFavourite": "お気に入りに追加",
   "gallery.removeFavourite": "お気に入りから削除",

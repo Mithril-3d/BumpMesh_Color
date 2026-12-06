@@ -253,7 +253,7 @@ export function initViewer(canvas) {
   scene.add(_pivotMarker);
 
   renderer.domElement.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || !controls.enabled) return;
+    if (!e.isPrimary || e.button !== 0 || !controls.enabled) return;
     if (!currentMesh) return;
     const rect = renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(
@@ -327,7 +327,7 @@ export function initViewer(canvas) {
     _needsRender = true;
   });
 
-  document.addEventListener('pointerup', () => {
+  const _clearCustomPivot = () => {
     if (_customPivot) {
       _customPivot  = null;
       _lastPointer  = null;
@@ -339,7 +339,10 @@ export function initViewer(canvas) {
       _pivotMarker.visible = false;
       _needsRender = true;
     }
-  });
+  };
+
+  document.addEventListener('pointerup', _clearCustomPivot);
+  document.addEventListener('pointercancel', _clearCustomPivot);
 
   // Pinch-to-zoom + two-finger pan for touch devices
   let _pinchDist = null;
@@ -347,6 +350,7 @@ export function initViewer(canvas) {
 
   renderer.domElement.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) {
+      _clearCustomPivot();
       const t0 = e.touches[0], t1 = e.touches[1];
       _pinchDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
       _pinchMid  = { x: (t0.clientX + t1.clientX) / 2, y: (t0.clientY + t1.clientY) / 2 };
@@ -1527,6 +1531,7 @@ function _initGizmoInteraction() {
   };
 
   document.addEventListener('pointerup', _stopGizmoDrag);
+  document.addEventListener('pointercancel', _stopGizmoDrag);
   window.addEventListener('blur', _stopGizmoDrag);
 }
 

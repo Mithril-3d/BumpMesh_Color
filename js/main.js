@@ -4369,8 +4369,31 @@ function wireEvents() {
     refreshPrecisionMesh();
   });
 
-  // ── Canvas mouse events for exclusion painting ────────────────────────────
-  canvas.addEventListener('mousedown', (e) => {
+  // ── Canvas pointer events for exclusion painting (mouse & touch) ──────────
+  const _finishPointerStroke = (e) => {
+    if (e && e.pointerType === 'touch') {
+      _lastHoverTriIdx = -1;
+      setHoverPreview(null);
+      brushCursorEl.style.display = 'none';
+    }
+    if (_stampDragging) { _endStampDrag(); return; }
+    if (!isPainting) return;
+    isPainting = false;
+    getControls().enabled = true;
+    // Capture the completed stroke synchronously so quick consecutive strokes
+    // each get their own undo entry — the debounced window-pointerup capture
+    // would otherwise collapse strokes that finish within UNDO_DEBOUNCE_MS.
+    _flushUndoCapture();
+    _commitUndoCapture();
+    _autoSaveSettings();
+  };
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary) {
+      // Second finger landed (e.g. pinch-zoom): abort any active stroke
+      if (_stampDragging || isPainting) _finishPointerStroke(e);
+      return;
+    }
     if (!currentGeometry || e.button !== 0) return;
 
     // Rotation gizmo takes priority
@@ -4462,7 +4485,8 @@ function wireEvents() {
   let _pendingHoverEvent = null;
   let _hoverRafId = 0;
 
-  canvas.addEventListener('mousemove', (e) => {
+  canvas.addEventListener('pointermove', (e) => {
+    if (!e.isPrimary) return;
     if (_stampDragging) {
       _placeStampAt(e, false);
       _syncPreviewMaterial();
@@ -4483,6 +4507,8 @@ function wireEvents() {
       }
       return;
     }
+    // Touch screens have no hover state when not actively dragging
+    if (e.pointerType === 'touch') return;
     // Alle anderen Hover-Pfade: RAF-Batching OK
     _pendingHoverEvent = e;
     if (!_hoverRafId) {
@@ -4513,24 +4539,14 @@ function wireEvents() {
     _scaleStampBy(Math.pow(0.95, e.deltaY / 100));
   }, { capture: true, passive: false });
 
-  canvas.addEventListener('mouseleave', () => {
+  canvas.addEventListener('pointerleave', () => {
     _lastHoverTriIdx = -1;
     setHoverPreview(null);
     brushCursorEl.style.display = 'none';
   });
 
-  document.addEventListener('mouseup', () => {
-    if (_stampDragging) { _endStampDrag(); return; }
-    if (!isPainting) return;
-    isPainting = false;
-    getControls().enabled = true;
-    // Capture the completed stroke synchronously so quick consecutive strokes
-    // each get their own undo entry — the debounced window-pointerup capture
-    // would otherwise collapse strokes that finish within UNDO_DEBOUNCE_MS.
-    _flushUndoCapture();
-    _commitUndoCapture();
-    _autoSaveSettings();
-  });
+  document.addEventListener('pointerup', _finishPointerStroke);
+  document.addEventListener('pointercancel', _finishPointerStroke);
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
@@ -11143,8 +11159,8 @@ _restoreSessionSettings().finally(() => {
     });
   }
 
-  // Canvas Hover inspection
-  canvas.addEventListener('mousemove', (e) => {
+  // Canvas Hover / Touch inspection
+  const _inspectMapAt = (e) => {
     if (!currentCache || !hoverText) return;
     const rect = canvas.getBoundingClientRect();
     const scaleX = canvas.width / rect.width;
@@ -11168,7 +11184,9 @@ _restoreSessionSettings().finally(() => {
     const lblLegacy = t('color.mapModalHoverLegacy', 'Legacy');
     let statusHtml = `X:${x}, Y:${y} | ${lblRgb}:(${r},${g},${b}) | ${lblAdjW}: <span style="color:#34d399;font-weight:bold;">${adjW.toFixed(2)}</span> (${lblRawLum}:${rawLum.toFixed(2)}) | ${lblLegacy}:${curW.toFixed(2)}`;
     hoverText.innerHTML = statusHtml;
-  });
+  };
+  canvas.addEventListener('pointermove', _inspectMapAt);
+  canvas.addEventListener('pointerdown', _inspectMapAt);
 
   // Download PNG
   if (downloadBtn) {

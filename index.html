@@ -6,7 +6,7 @@
 <html lang="en" data-lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>BumpMesh_Color by @Mithril_MEX</title>
   <meta name="description" content="BumpMesh_Color is a browser-based tool for adding displacement textures and multi-color print assignments to 3D meshes locally. Forked from BumpMesh by Stefan Hermann (CNC Kitchen)." />
   <link rel="canonical" href="https://github.com/Mithril-3d/BumpMesh_Color" />
@@ -21,7 +21,7 @@
   <meta name="twitter:description" content="Add displacement textures and multi-color tool assignments to 3D models directly in your browser. Preview, mask, and export printable meshes locally." />
 
   <link rel="icon" type="image/png" href="logo.png" />
-  <link rel="stylesheet" href="style.css?v=20261128_01" />
+  <link rel="stylesheet" href="style.css?v=20261206_01" />
   <script>
     // Apply saved theme before first paint to avoid flash
     (function() {
@@ -43,54 +43,6 @@
   }
   </script>
   <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js">
-  <style>
-    /* Sticky Export Footer & Panel Layout Guarantee */
-    #settings-panel {
-      display: flex !important;
-      flex-direction: column !important;
-      height: 100% !important;
-      overflow: hidden !important;
-    }
-    .settings-scroll-content {
-      flex: 1 1 0 !important;
-      min-height: 0 !important;
-      overflow-y: auto !important;
-      overflow-x: hidden !important;
-      scrollbar-width: thin;
-      scrollbar-color: var(--border) transparent;
-    }
-    .settings-scroll-content::-webkit-scrollbar { width: 5px; }
-    .settings-scroll-content::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
-    .export-sticky-footer {
-      flex-shrink: 0 !important;
-      padding: 12px 16px !important;
-      background: var(--surface) !important;
-      border-top: 1px solid var(--border) !important;
-      box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.35) !important;
-      display: flex !important;
-      flex-direction: column !important;
-      gap: 8px !important;
-      z-index: 100 !important;
-    }
-    [data-theme="light"] .export-sticky-footer {
-      box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.1) !important;
-    }
-    .export-sticky-footer .export-buttons {
-      display: flex !important;
-      flex-wrap: wrap !important;
-      gap: 8px !important;
-    }
-    .export-sticky-footer .export-buttons #export-btn,
-    .export-sticky-footer .export-buttons #export-3mf-btn {
-      flex: 1 1 calc(50% - 4px) !important;
-      width: auto !important;
-      min-width: 0 !important;
-    }
-    .export-sticky-footer .export-buttons #export-multicolor-3mf-btn {
-      flex: 1 1 100% !important;
-      width: 100% !important;
-    }
-  </style>
 </head>
 <body>
   <header>
@@ -147,8 +99,14 @@
         data-i18n-title="theme.toggleTitle"
         data-i18n-aria-label="theme.toggleAriaLabel"
         title="Toggle light / dark mode" aria-label="Toggle light/dark mode">
-        <span class="icon-moon" data-i18n="theme.dark">Dark Theme</span>
-        <span class="icon-sun" data-i18n="theme.light">Light Theme</span>
+        <span class="icon-moon">
+          <svg class="theme-toggle-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <span class="theme-toggle-text" data-i18n="theme.dark">Dark Theme</span>
+        </span>
+        <span class="icon-sun">
+          <svg class="theme-toggle-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <span class="theme-toggle-text" data-i18n="theme.light">Light Theme</span>
+        </span>
       </button>
       <a href="https://github.com/Mithril-3d/BumpMesh_Color" target="_blank" rel="noopener noreferrer" class="github-link" title="GitHub Repository" aria-label="GitHub Repository">
         <svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
@@ -255,6 +213,8 @@
       data-i18n-aria-label="ui.toggleSidebar" aria-label="Show or hide the sidebar"
       data-i18n-title="ui.toggleSidebar" title="Show or hide the sidebar">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      <span class="sidebar-toggle-label sidebar-toggle-label--hide" data-i18n="ui.hidePanel">Hide Panel</span>
+      <span class="sidebar-toggle-label sidebar-toggle-label--show" data-i18n="ui.showPanel">Show Panel</span>
     </button>
 
     <aside id="settings-panel">
@@ -1876,6 +1836,6 @@
     </div>
   </aside>
 
-  <script type="module" src="js/main.js?v=20261129_01"></script>
+  <script type="module" src="js/main.js?v=20261206_01"></script>
 </body>
 </html>

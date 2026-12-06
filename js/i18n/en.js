@@ -478,6 +478,8 @@ export default {
   "gallery.turntable": "Turntable",
   "gallery.turntableTitle": "Slowly spin the model while you browse",
   "ui.toggleSidebar": "Show or hide the sidebar",
+  "ui.hidePanel": "Hide Panel (Expand 3D)",
+  "ui.showPanel": "Show Settings Panel",
   "gallery.favCount": "Favorites: {n}",
   "gallery.addFavourite": "Add to favorites",
   "gallery.removeFavourite": "Remove from favorites",
