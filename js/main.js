@@ -43,7 +43,7 @@ import { createPreviewMaterial, updateMaterial, MAX_LAYERS } from './previewMate
 import { PaintTree } from './paintTree.js';
 import { subdivide }          from './subdivision.js?v=20260908d';
 import { regularizeMesh }     from './regularize.js?v=20260908d';
-import { exportSTL, export3MF, exportMultiColor3MF } from './exporter.js?v=20261005_1520';
+import { exportSTL, export3MF, exportMultiColor3MF } from './exporter.js?v=20261213_02';
 import { quantizeImage, quantizeImageWithPalette, getToolAtUV } from './colorQuantization.js?v=20261121_04';
 import { assignToolsToTriangles, isPointInTri } from './meshPartition.js?v=20260909e';
 import {
@@ -58,7 +58,7 @@ import {
 } from './layerBlending.js?v=20261128_01';
 import { sliceMeshWatertight, applyLayerAlignedDisplacement } from './layerSlicing.js?v=20261128_01';
 import { generateSublayerStaircaseMesh } from './sublayerSlicing.js?v=20261205_03';
-import { generateWeaveRubberBandTube } from './weaveTubeGenerator.js?v=20261122_17';
+import { generateWeaveRubberBandTube } from './weaveTubeGenerator.js?v=20261213_02';
 import { sampleRGBBilinear } from './displacement.js?v=20260929_130';
 import { buildAdjacency, bucketFill,
          buildExclusionOverlayGeo, buildFaceWeights } from './exclusion.js?v=20260908d';
@@ -70,7 +70,7 @@ import { getScaleReferenceLengths, computeUV, MODE_CYLINDRICAL, MODE_MESH_UV, MO
          isStampActive, stampFrame, stampUV, stampUntouchedFaces, buildStampDepth,
          STAMP_DEPTH_RES, stampAxes, stampSurfaceAt } from './mapping.js?v=20261031_2115';
 import { QuantizedPointMap } from './meshIndex.js';
-import { APP_VERSION } from './version.js?v=20261129_01';
+import { APP_VERSION } from './version.js?v=20261213_04';
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
 
 // ── State ─────────────────────────────────────────────────────────────────────
@@ -2592,12 +2592,23 @@ function renderPaletteUI() {
       // Reorder palette rows and reassign toolIds in ascending order (Tool 1, Tool 2, ...)
       // so row 0 is always Tool 1 (Layer 1), row 1 is Tool 2 (Layer 2), etc.
       const prevSortedTools = currentColorPalette.map(p => p.toolId).sort((a, b) => a - b);
+      const prevModesByRow = currentColorPalette.map(p =>
+        interleavedSettings.toolWeaveModes ? interleavedSettings.toolWeaveModes[p.toolId] : undefined
+      );
       const [moved] = currentColorPalette.splice(fromIdx, 1);
       currentColorPalette.splice(toIdx, 0, moved);
+      const [movedMode] = prevModesByRow.splice(fromIdx, 1);
+      prevModesByRow.splice(toIdx, 0, movedMode);
+      if (!interleavedSettings.toolWeaveModes) interleavedSettings.toolWeaveModes = {};
       currentColorPalette.forEach((p, i) => {
         const assigned = prevSortedTools[i] ?? (i + 1);
         p.toolId = assigned;
         _userAssignedToolIds[i] = assigned;
+        if (prevModesByRow[i] !== undefined) {
+          interleavedSettings.toolWeaveModes[assigned] = prevModesByRow[i];
+        } else {
+          delete interleavedSettings.toolWeaveModes[assigned];
+        }
       });
       renderPaletteUI();
       updateUntexturedToolOptions();
@@ -2677,12 +2688,26 @@ function renderPaletteUI() {
     }
 
     select.addEventListener('change', (e) => {
+      const oldTool = item.toolId;
       const newTool = parseInt(e.target.value, 10);
       item.toolId = newTool;
       _userAssignedToolIds[idx] = newTool;
+      // Migrate weave/flat mode from oldTool to newTool so UI and export stay in sync
+      if (oldTool !== newTool && interleavedSettings.toolWeaveModes) {
+        const prevMode = interleavedSettings.toolWeaveModes[oldTool];
+        if (prevMode !== undefined) {
+          interleavedSettings.toolWeaveModes[newTool] = prevMode;
+          const stillUsed = currentColorPalette.some(p => p.toolId === oldTool);
+          if (!stillUsed) {
+            delete interleavedSettings.toolWeaveModes[oldTool];
+          }
+        }
+      }
+      renderPaletteUI();
       updateUntexturedToolOptions();
       renderInterleavedUI();
       updatePreview();
+      _autoSaveSettings();
     });
 
     right.appendChild(label);
@@ -2720,6 +2745,7 @@ function renderPaletteUI() {
         renderPaletteUI();
         renderInterleavedUI();
         updatePreview();
+        _autoSaveSettings();
       });
       right.appendChild(toggleBtn);
     }
@@ -2824,8 +2850,10 @@ function renderInterleavedUI() {
           else if (m === 'pwm') nextM = 'flat';
           else nextM = 'weave';
           interleavedSettings.toolWeaveModes[item.toolId] = nextM;
+          renderPaletteUI();
           renderInterleavedUI();
           updatePreview();
+          _autoSaveSettings();
         });
         chip.appendChild(toggleBtn);
       }
@@ -3030,6 +3058,7 @@ function renderInterleavedUI() {
           renderPaletteUI();
           renderInterleavedUI();
           updatePreview();
+          _autoSaveSettings();
         });
         weaveToolModesContainer.appendChild(btn);
       });
@@ -8960,7 +8989,8 @@ async function handleExport(format = 'stl') {
           exportPalette,
           `${baseName}_multicolor_${subModeLabel}_${exportPalette.length}tools.3mf`,
           thumbUrl,
-          (frac, key) => setProgress(frac, t(key))
+          (frac, key) => setProgress(frac, t(key)),
+          { multiVolume: isWeaveMode }
         );
       } else {
         setProgress(0.75, t('progress.assigningTools'));
@@ -9915,8 +9945,8 @@ function applySettingsSnapshot(snap) {
   }
   if (Array.isArray(snap.palette) && snap.palette.length > 0) {
     currentColorPalette = snap.palette.map(p => ({ ...p }));
-    if (typeof updatePaletteUI === 'function') updatePaletteUI();
-    if (typeof updateInterleavedToolList === 'function') updateInterleavedToolList();
+    if (typeof renderPaletteUI === 'function') renderPaletteUI();
+    if (typeof renderInterleavedUI === 'function') renderInterleavedUI();
   }
 
   // ── Interleaved Layer Blending state restoration ──
@@ -10049,6 +10079,7 @@ function applySettingsSnapshot(snap) {
   if (interleavedSettings.shadingSource === 'curvature') {
     triggerCurvatureUpdate();
   }
+  if (typeof renderPaletteUI === 'function') renderPaletteUI();
   if (typeof renderInterleavedUI === 'function') renderInterleavedUI();
 
   // ── Model Scale state restoration ──

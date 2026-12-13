@@ -200,9 +200,8 @@ export async function export3MF(geometry, filename = 'textured.3mf', thumbnailDa
 
   // Vertices: trim trailing zeros to keep the file compact.
   const fmt = (n) => {
-    let s = n.toFixed(4);
-    if (s.indexOf('.') !== -1) s = s.replace(/0+$/, '').replace(/\.$/, '');
-    return s;
+    const r = Math.round(n * 1000) / 1000;
+    return r === 0 ? '0' : String(r);
   };
   for (let i = 0; i < vertCount; i++) {
     const b = i * 3;
@@ -307,7 +306,7 @@ export async function export3MF(geometry, filename = 'textured.3mf', thumbnailDa
   if (onProgress) onProgress(0.93, 'progress.packaging3mf');
   await new Promise(r => setTimeout(r, 0));
 
-  const zipped = zipSync(zipFiles, { level: 4 });
+  const zipped = zipSync(zipFiles, { level: 1 });
 
   if (onProgress) onProgress(0.99, 'progress.done');
   await new Promise(r => setTimeout(r, 0));
@@ -355,7 +354,10 @@ export function encodeTrianglePaint(toolId) {
  * @param {string} [filename]
  * @param {string} [thumbnailDataUrl]
  */
-export async function exportMultiColor3MF(geometry, triTools, palette, filename = 'textured_multicolor.3mf', thumbnailDataUrl = null, onProgress = null) {
+export async function exportMultiColor3MF(geometry, triTools, palette, filename = 'textured_multicolor.3mf', thumbnailDataUrl = null, onProgress = null, options = null) {
+  if (options && options.multiVolume) {
+    return exportMultiVolume3MF(geometry, triTools, palette, filename, thumbnailDataUrl, onProgress);
+  }
   const thumbBytes = decodeThumbnail(thumbnailDataUrl);
   const enc = new TextEncoder();
   const byteChunks = [];
@@ -376,9 +378,8 @@ export async function exportMultiColor3MF(geometry, triTools, palette, filename 
   }
 
   const fmt = (n) => {
-    let s = n.toFixed(4);
-    if (s.indexOf('.') !== -1) s = s.replace(/0+$/, '').replace(/\.$/, '');
-    return s;
+    const r = Math.round(n * 1000) / 1000;
+    return r === 0 ? '0' : String(r);
   };
 
   const posArr = geometry.attributes.position.array;
@@ -593,7 +594,319 @@ export async function exportMultiColor3MF(geometry, triTools, palette, filename 
   if (onProgress) onProgress(0.93, 'progress.packaging3mf');
   await new Promise(r => setTimeout(r, 0));
 
-  const zipped = zipSync(zipFiles, { level: 4 });
+  const zipped = zipSync(zipFiles, { level: 1 });
+
+  if (onProgress) onProgress(0.99, 'progress.done');
+  await new Promise(r => setTimeout(r, 0));
+
+  return triggerDownload(
+    zipped,
+    filename,
+    'application/octet-stream'
+  );
+}
+
+/**
+ * Multi-volume (multi-part) 3MF exporter for Interleaved / Weave Tube meshes.
+ *
+ * Instead of triangle-level MMU painting (slic3rpe:mmu_segmentation) — where
+ * PrusaSlicer's painting engine projects painted horizontal faces vertically across
+ * adjacent layers and distorts flat layers next to woven layers — this groups
+ * watertight per-layer solids by tool ID into separate volumes inside a single
+ * assembly object with explicit per-volume `extruder` assignments in
+ * `Metadata/Slic3r_PE_model.config` (PrusaSlicer / OrcaSlicer) and
+ * `Metadata/model_settings.config` (Bambu Studio / OrcaSlicer).
+ */
+export async function exportMultiVolume3MF(geometry, triTools, palette, filename = 'textured_multicolor.3mf', thumbnailDataUrl = null, onProgress = null) {
+  const thumbBytes = decodeThumbnail(thumbnailDataUrl);
+  const enc = new TextEncoder();
+  const byteChunks = [];
+  let totalBytes = 0;
+  let pending = '';
+  const FLUSH_THRESHOLD = 1 << 20;
+
+  function flush() {
+    if (!pending) return;
+    const b = enc.encode(pending);
+    byteChunks.push(b);
+    totalBytes += b.length;
+    pending = '';
+  }
+  function emit(s) {
+    pending += s;
+    if (pending.length >= FLUSH_THRESHOLD) flush();
+  }
+
+  const fmt = (n) => {
+    const r = Math.round(n * 1000) / 1000;
+    return r === 0 ? '0' : String(r);
+  };
+  const xmlEsc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  const posArr = geometry.attributes.position.array;
+  const triCount = (posArr.length / 9) | 0;
+
+  if (onProgress) onProgress(0.82, 'progress.weldingMesh');
+  await new Promise(r => setTimeout(r, 0));
+
+  // Bucket triangle indices by toolId (preserving palette order first, then any extra tools)
+  const toolOrder = [];
+  const toolBuckets = new Map();
+  if (Array.isArray(palette)) {
+    for (const p of palette) {
+      const tid = p?.toolId;
+      if (tid != null && !toolBuckets.has(tid)) {
+        toolOrder.push(tid);
+        toolBuckets.set(tid, []);
+      }
+    }
+  }
+  for (let i = 0; i < triCount; i++) {
+    const tid = (triTools && triTools[i]) ? triTools[i] : 1;
+    let bucket = toolBuckets.get(tid);
+    if (!bucket) {
+      bucket = [];
+      toolBuckets.set(tid, bucket);
+      toolOrder.push(tid);
+    }
+    bucket.push(i);
+  }
+
+  // Weld vertices independently per tool so adjacent layers of different tools never
+  // share coplanar vertices (prevents non-manifold edges and cross-tool interference).
+  const volumes = [];
+  let totalVerts = 0;
+  let minX = Infinity, maxX = -Infinity;
+  let minY = Infinity, maxY = -Infinity;
+  let minZ = Infinity, maxZ = -Infinity;
+
+  for (const tid of toolOrder) {
+    const bucket = toolBuckets.get(tid);
+    if (!bucket || bucket.length === 0) continue;
+
+    // Fast zero-allocation quantized welding (0.1 um grid): weave tube outputs exact
+    // Math.fround shared coordinates per layer, so 27-cell tolerant lookup is unnecessary.
+    const estVerts = Math.max(256, (bucket.length * 0.6) | 0);
+    const welder = new QuantizedPointMap(1e4, estVerts);
+    let uCap = estVerts * 3;
+    let uXYZ = new Float32Array(uCap);
+    let vCount = 0;
+    const validTris = new Uint32Array(bucket.length * 3);
+    let validTriLen = 0;
+
+    for (let k = 0; k < bucket.length; k++) {
+      const ti = bucket[k];
+      const b0 = ti * 9;
+      let v0, v1, v2;
+      {
+        const x = posArr[b0], y = posArr[b0 + 1], z = posArr[b0 + 2];
+        v0 = welder.getOrSet(x, y, z, vCount);
+        if (welder.inserted) {
+          const off = vCount * 3;
+          if (off + 3 > uCap) { uCap *= 2; const n = new Float32Array(uCap); n.set(uXYZ); uXYZ = n; }
+          uXYZ[off] = x; uXYZ[off + 1] = y; uXYZ[off + 2] = z;
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+          if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+          vCount++;
+        }
+      }
+      {
+        const x = posArr[b0 + 3], y = posArr[b0 + 4], z = posArr[b0 + 5];
+        v1 = welder.getOrSet(x, y, z, vCount);
+        if (welder.inserted) {
+          const off = vCount * 3;
+          if (off + 3 > uCap) { uCap *= 2; const n = new Float32Array(uCap); n.set(uXYZ); uXYZ = n; }
+          uXYZ[off] = x; uXYZ[off + 1] = y; uXYZ[off + 2] = z;
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+          if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+          vCount++;
+        }
+      }
+      {
+        const x = posArr[b0 + 6], y = posArr[b0 + 7], z = posArr[b0 + 8];
+        v2 = welder.getOrSet(x, y, z, vCount);
+        if (welder.inserted) {
+          const off = vCount * 3;
+          if (off + 3 > uCap) { uCap *= 2; const n = new Float32Array(uCap); n.set(uXYZ); uXYZ = n; }
+          uXYZ[off] = x; uXYZ[off + 1] = y; uXYZ[off + 2] = z;
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+          if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+          vCount++;
+        }
+      }
+      if (v0 === v1 || v1 === v2 || v2 === v0) continue;
+      validTris[validTriLen++] = v0;
+      validTris[validTriLen++] = v1;
+      validTris[validTriLen++] = v2;
+    }
+    if (validTriLen === 0) continue;
+
+    volumes.push({
+      toolId: tid,
+      vertOffset: totalVerts,
+      uniqueXYZ: uXYZ.subarray(0, vCount * 3),
+      vertCount: vCount,
+      tris: validTris.subarray(0, validTriLen),
+      triCount: validTriLen / 3,
+      firstId: 0,
+      lastId: 0,
+    });
+    totalVerts += vCount;
+  }
+
+  if (onProgress) onProgress(0.88, 'progress.building3mf');
+  await new Promise(r => setTimeout(r, 0));
+
+  const baseName = xmlEsc(filename.replace(/\.3mf$/i, '') || 'BumpMesh_Color');
+
+  emit(
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<model unit="millimeter" xml:lang="en-US" ' +
+    'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" ' +
+    'xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06">\n' +
+    '  <metadata name="slic3rpe:Version3mf">1</metadata>\n' +
+    '  <metadata name="Application">BumpMesh Color</metadata>\n' +
+    (thumbBytes ? '  <metadata name="Thumbnail">/Metadata/thumbnail.png</metadata>\n' : '') +
+    '  <resources>\n' +
+    '    <object id="1" type="model">\n' +
+    '      <mesh>\n        <vertices>\n'
+  );
+
+  for (const vol of volumes) {
+    const uXYZ = vol.uniqueXYZ;
+    for (let i = 0; i < vol.vertCount; i++) {
+      const b = i * 3;
+      emit(`          <vertex x="${fmt(uXYZ[b])}" y="${fmt(uXYZ[b + 1])}" z="${fmt(uXYZ[b + 2])}"/>\n`);
+    }
+  }
+
+  emit('        </vertices>\n        <triangles>\n');
+
+  let globalTriCursor = 0;
+  for (const vol of volumes) {
+    vol.firstId = globalTriCursor;
+    const off = vol.vertOffset;
+    const tris = vol.tris;
+    for (let i = 0; i < tris.length; i += 3) {
+      emit(`          <triangle v1="${tris[i] + off}" v2="${tris[i + 1] + off}" v3="${tris[i + 2] + off}"/>\n`);
+    }
+    globalTriCursor += vol.triCount;
+    vol.lastId = globalTriCursor - 1;
+  }
+
+  const cx = isFinite(minX) ? (minX + maxX) * 0.5 : 0;
+  const cy = isFinite(minY) ? (minY + maxY) * 0.5 : 0;
+  let tx = 0, ty = 0, tz = 0;
+  if (minX < 20 || minY < 20 || (minX < 0 && maxX > 0)) {
+    tx = 125.0 - cx;
+    ty = 125.0 - cy;
+  }
+  if (isFinite(minZ) && minZ < -0.001) {
+    tz = -minZ;
+  }
+
+  emit(
+    '        </triangles>\n      </mesh>\n    </object>\n' +
+    '  </resources>\n' +
+    '  <build>\n' +
+    `    <item objectid="1" transform="1 0 0 0 1 0 0 0 1 ${fmt(tx)} ${fmt(ty)} ${fmt(tz)}" printable="1"/>\n` +
+    '  </build>\n' +
+    '</model>\n'
+  );
+  flush();
+
+  const modelBytes = new Uint8Array(totalBytes);
+  {
+    let off = 0;
+    for (const b of byteChunks) { modelBytes.set(b, off); off += b.length; }
+  }
+
+  // PrusaSlicer / OrcaSlicer / SuperSlicer native per-volume extruder config
+  let slic3rModelConfig =
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<config>\n' +
+    '  <object id="1" instances_count="1">\n' +
+    `    <metadata type="object" key="name" value="${baseName}"/>\n`;
+  for (const vol of volumes) {
+    slic3rModelConfig +=
+      `    <volume firstid="${vol.firstId}" lastid="${vol.lastId}">\n` +
+      `      <metadata type="volume" key="name" value="Tool ${vol.toolId}"/>\n` +
+      '      <metadata type="volume" key="volume_type" value="ModelPart"/>\n' +
+      `      <metadata type="volume" key="extruder" value="${vol.toolId}"/>\n` +
+      '      <metadata type="volume" key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n' +
+      '    </volume>\n';
+  }
+  slic3rModelConfig += '  </object>\n</config>\n';
+
+  // Bambu Studio / OrcaSlicer model_settings.config
+  let bambuConfigXml =
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<config>\n' +
+    '  <object id="1">\n' +
+    `    <metadata key="name" value="${baseName}"/>\n`;
+  for (let idx = 0; idx < volumes.length; idx++) {
+    const vol = volumes[idx];
+    bambuConfigXml +=
+      `    <part id="${idx + 1}" subtype="normal_part">\n` +
+      `      <metadata key="name" value="Tool ${vol.toolId}"/>\n` +
+      `      <metadata key="extruder" value="${vol.toolId}"/>\n` +
+      `      <metadata key="source_object_id" value="0"/>\n` +
+      `      <metadata key="source_volume_id" value="${idx}"/>\n` +
+      `      <mesh_stat face_count="${vol.triCount}"/>\n` +
+      '    </part>\n';
+  }
+  bambuConfigXml += '  </object>\n</config>\n';
+
+  let contentTypesXml =
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">\n' +
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>\n' +
+    '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>\n' +
+    '<Default Extension="config" ContentType="text/xml"/>\n';
+  if (thumbBytes) {
+    contentTypesXml += '<Default Extension="png" ContentType="image/png"/>\n';
+  }
+  contentTypesXml += '</Types>\n';
+
+  let relsXml =
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n' +
+    '<Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>\n';
+  if (thumbBytes) {
+    relsXml +=
+      '<Relationship Target="/Metadata/thumbnail.png" Id="rel-2" Type="http://schemas.openxmlformats.org/package/2021/metadata/thumbnail"/>\n' +
+      '<Relationship Target="/Thumbnails/thumbnail.png" Id="rel-2-spec" Type="http://schemas.openxmlformats.org/package/2021/metadata/thumbnail"/>\n';
+  }
+  relsXml +=
+    '<Relationship Target="/Metadata/model_settings.config" Id="rel-5" Type="http://schemas.bambulab.com/package/2021/model_settings"/>\n' +
+    '</Relationships>\n';
+
+  const zipFiles = {
+    '[Content_Types].xml': strToU8(contentTypesXml),
+  };
+  if (thumbBytes) {
+    zipFiles['Metadata/thumbnail.png']                       = thumbBytes;
+    zipFiles['Metadata/thumbnail_small.png']                 = thumbBytes;
+    zipFiles['Thumbnails/thumbnail.png']                     = thumbBytes;
+    zipFiles['Auxiliaries/.thumbnails/thumbnail_3mf.png']    = thumbBytes;
+    zipFiles['Auxiliaries/.thumbnails/thumbnail_middle.png'] = thumbBytes;
+    zipFiles['Auxiliaries/.thumbnails/thumbnail_small.png']  = thumbBytes;
+    zipFiles['Metadata/plate_1.png']                         = thumbBytes;
+    zipFiles['Metadata/plate_1_small.png']                   = thumbBytes;
+  }
+
+  zipFiles['_rels/.rels']                    = strToU8(relsXml);
+  zipFiles['Metadata/Slic3r_PE_model.config'] = strToU8(slic3rModelConfig);
+  zipFiles['Metadata/model_settings.config'] = strToU8(bambuConfigXml);
+  zipFiles['3D/3dmodel.model']               = modelBytes;
+
+  if (onProgress) onProgress(0.93, 'progress.packaging3mf');
+  await new Promise(r => setTimeout(r, 0));
+
+  const zipped = zipSync(zipFiles, { level: 1 });
 
   if (onProgress) onProgress(0.99, 'progress.done');
   await new Promise(r => setTimeout(r, 0));

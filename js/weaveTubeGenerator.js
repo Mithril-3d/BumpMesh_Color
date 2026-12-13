@@ -64,10 +64,12 @@ function stitchSegmentsToLoops(segs, normals) {
     let curX = sX2[startIdx], curY = sY2[startIdx];
     const sx = sX1[startIdx], sy = sY1[startIdx];
 
+    let closed = false;
     let steps = 0;
     while (steps < nSeg + 2) {
       steps++;
       if (Math.hypot(curX - sx, curY - sy) < 0.01 && pts.length >= 3) {
+        closed = true;
         break; // closed cleanly
       }
       pts.push([curX, curY]);
@@ -84,9 +86,9 @@ function stitchSegmentsToLoops(segs, normals) {
         }
       }
 
-      // 許容誤差フォールバック（0.08mm以内の最近接未使用セグメント始点）
+      // 許容誤差フォールバック（0.15mm以内の最近接未使用セグメント始点）
       if (nextIdx === -1) {
-        let bestD2 = 0.08 * 0.08;
+        let bestD2 = 0.15 * 0.15;
         for (let j = 0; j < nSeg; j++) {
           if (used[j]) continue;
           const dx = sX1[j] - curX, dy = sY1[j] - curY;
@@ -105,6 +107,8 @@ function stitchSegmentsToLoops(segs, normals) {
     }
 
     if (pts.length < 3) continue;
+    // 大きく開いたオープンチェーンを一直線で無理やり閉じると凹形状を横切る板になるため除外
+    if (!closed && Math.hypot(curX - sx, curY - sy) > 1.0) continue;
 
     // 重複連続頂点を整理
     const clean = [];
@@ -391,8 +395,9 @@ function triangulatePolygonCCW(pts) {
   const out = [];
   let guard = n * n * 2;
   let i = 0;
+  let noClipStreak = 0;
 
-  while (indices.length > 3 && guard-- > 0) {
+  while (indices.length > 3 && guard-- > 0 && noClipStreak <= indices.length) {
     const m = indices.length;
     const prevIdx = indices[(i - 1 + m) % m];
     const currIdx = indices[i % m];
@@ -413,10 +418,12 @@ function triangulatePolygonCCW(pts) {
         out.push(prevIdx, currIdx, nextIdx);
         indices.splice(i % m, 1);
         i = i % indices.length;
+        noClipStreak = 0;
         continue;
       }
     }
     i = (i + 1) % m;
+    noClipStreak++;
   }
 
   if (indices.length === 3) {
@@ -487,8 +494,8 @@ export function generateWeaveRubberBandTube({
     uKeypoints = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875];
   } else {
     uKeypoints = [];
-    const step = 1.0 / 12.0;
-    for (let k = 0; k < 12; k++) uKeypoints.push(k * step);
+    const step = 1.0 / 8.0;
+    for (let k = 0; k < 8; k++) uKeypoints.push(k * step);
   }
   const kpp = uKeypoints.length;
 
@@ -563,6 +570,7 @@ export function generateWeaveRubberBandTube({
     const isSolidBottom = !!solidFill || (lay < 3);
 
     // このレイヤーで生成するループ群を用意
+    const flatStepLen = Math.max(0.25, Math.min(0.32, p * 0.22));
     let loopsForLayer;
     let holesForLayer = [];
     if (useArbitraryMesh) {
@@ -573,14 +581,24 @@ export function generateWeaveRubberBandTube({
     } else {
       // 円柱モード: 1つの真円ループとして統一処理
       const circumference = 2.0 * Math.PI * radius;
-      const waveCount = Math.max(6, Math.round(circumference / p));
-      const nPts = waveCount * kpp;
       const pts = [];
-      const dPhi = (2.0 * Math.PI) / waveCount;
-      for (let w = 0; w < waveCount; w++) {
-        const basePhi = w * dPhi;
-        for (let k = 0; k < kpp; k++) {
-          const th = basePhi + uKeypoints[k] * dPhi;
+      let waveCount;
+      if (isToolWeave) {
+        waveCount = Math.max(6, Math.round(circumference / p));
+        const dPhi = (2.0 * Math.PI) / waveCount;
+        for (let w = 0; w < waveCount; w++) {
+          const basePhi = w * dPhi;
+          for (let k = 0; k < kpp; k++) {
+            const th = basePhi + uKeypoints[k] * dPhi;
+            pts.push([cx + radius * Math.cos(th), cy + radius * Math.sin(th)]);
+          }
+        }
+      } else {
+        const nFlat = Math.max(72, Math.round(circumference / flatStepLen));
+        waveCount = nFlat;
+        const dTh = (2.0 * Math.PI) / nFlat;
+        for (let i = 0; i < nFlat; i++) {
+          const th = i * dTh;
           pts.push([cx + radius * Math.cos(th), cy + radius * Math.sin(th)]);
         }
       }
@@ -590,7 +608,9 @@ export function generateWeaveRubberBandTube({
     for (let lpIdx = 0; lpIdx < loopsForLayer.length; lpIdx++) {
       const lp = loopsForLayer[lpIdx];
       const waveCount = lp.waveCount || Math.max(4, Math.round(lp.perim / p));
-      const N = waveCount * kpp;
+      const N = isToolWeave
+        ? (waveCount * kpp)
+        : (lp.isCircle ? lp.pts.length : Math.max(12, Math.round(lp.perim / flatStepLen)));
 
       // ループ周長に沿って等間隔リサンプリング
       const basePtsX = new Float64Array(N);
@@ -621,10 +641,22 @@ export function generateWeaveRubberBandTube({
         if (totalLen < 1e-4) continue;
 
         let segCursor = 0;
-        for (let w = 0; w < waveCount; w++) {
-          for (let k = 0; k < kpp; k++) {
-            const idx = w * kpp + k;
-            const targetS = ((w + uKeypoints[k]) / waveCount) * totalLen;
+        if (isToolWeave) {
+          for (let w = 0; w < waveCount; w++) {
+            for (let k = 0; k < kpp; k++) {
+              const idx = w * kpp + k;
+              const targetS = ((w + uKeypoints[k]) / waveCount) * totalLen;
+              while (segCursor < m - 1 && cumLen[segCursor + 1] < targetS) segCursor++;
+              const s0 = cumLen[segCursor], s1 = cumLen[segCursor + 1];
+              const frac = (s1 > s0 + 1e-9) ? (targetS - s0) / (s1 - s0) : 0;
+              const a = src[segCursor], b = src[(segCursor + 1) % m];
+              basePtsX[idx] = a[0] + frac * (b[0] - a[0]);
+              basePtsY[idx] = a[1] + frac * (b[1] - a[1]);
+            }
+          }
+        } else {
+          for (let idx = 0; idx < N; idx++) {
+            const targetS = (idx / N) * totalLen;
             while (segCursor < m - 1 && cumLen[segCursor + 1] < targetS) segCursor++;
             const s0 = cumLen[segCursor], s1 = cumLen[segCursor + 1];
             const frac = (s1 > s0 + 1e-9) ? (targetS - s0) / (s1 - s0) : 0;
@@ -663,15 +695,18 @@ export function generateWeaveRubberBandTube({
         }
       }
 
-      // 細い島（猫の耳先や尻尾先）で内壁が裏返らないよう実効肉厚を安全クランプ
-      const halfWidthEst = (lp.area / Math.max(1e-3, lp.perim)) * 1.35;
-      const effBaseWall = Math.min(2.0 * wall, Math.max(0.25, halfWidthEst));
-      const effWall = Math.min(wall, Math.max(0.20, halfWidthEst));
+      // 薄い壁（薄板トレイ等）や細い島で内壁が表裏突き抜けて裏返らないよう実効肉厚を安全クランプ
+      // 薄板(幅W>>厚みH)の半肉厚は area/perim ≈ H/2 なので、安全マージン0.65を掛けて衝突を防止
+      const rawHalfWidth = lp.area / Math.max(1e-3, lp.perim);
+      const halfWidthEst = rawHalfWidth * 1.35;
+      let effBaseWall = Math.min(2.0 * wall, Math.max(0.18, rawHalfWidth * 0.65));
+      let effWall = Math.min(wall, Math.max(0.18, rawHalfWidth * 0.65));
 
       const outX = new Float64Array(N);
       const outY = new Float64Array(N);
       const inX  = new Float64Array(N);
       const inY  = new Float64Array(N);
+      const safeDispArr = new Float64Array(N);
 
       for (let i = 0; i < N; i++) {
         const px = basePtsX[i], py = basePtsY[i];
@@ -719,17 +754,55 @@ export function generateWeaveRubberBandTube({
 
         // 極小の島では外側変位が自己交差を起こさないよう自然に抑制
         const safeDisp = useArbitraryMesh ? Math.min(disp, Math.max(0.15, halfWidthEst * 0.8)) : disp;
-        const inDisp = (profileMode === 5)
-          ? (Math.min(0.0, safeDisp) - effBaseWall)
-          : (safeDisp - effWall);
-
+        safeDispArr[i] = safeDisp;
         outX[i] = Math.fround(px + nx * safeDisp);
         outY[i] = Math.fround(py + ny * safeDisp);
-        inX[i]  = Math.fround(px + nx * inDisp);
-        inY[i]  = Math.fround(py + ny * inDisp);
       }
 
-      if (isSolidBottom) {
+      let useSolidForLoop = isSolidBottom;
+      if (!useSolidForLoop) {
+        // 内壁 (inX, inY) が表裏で交差・裏返らないか検証し、裏返る場合は壁厚を縮小、
+        // ノズル径に対して薄すぎる壁しか確保できない極薄断面は安全に中実キャップへフォールバックする
+        const minPrintableWall = Math.max(0.38, wall * 0.95);
+        let wallOk = false;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (effBaseWall < minPrintableWall && effWall < minPrintableWall) break;
+          for (let i = 0; i < N; i++) {
+            const safeDisp = safeDispArr[i];
+            const inDisp = (profileMode === 5)
+              ? (Math.min(0.0, safeDisp) - effBaseWall)
+              : (safeDisp - effWall);
+            inX[i] = Math.fround(basePtsX[i] + normX[i] * inDisp);
+            inY[i] = Math.fround(basePtsY[i] + normY[i] * inDisp);
+          }
+
+          // O(N) チェック1: 内壁ループの符号付き面積が正（裏返っていない）
+          let inArea2 = 0;
+          let invertedQuads = 0;
+          for (let i = 0; i < N; i++) {
+            const next = (i + 1) % N;
+            inArea2 += inX[i] * inY[next] - inX[next] * inY[i];
+            // O(N) チェック2: 上面リングクワッドの2三角形が裏返っていないか
+            const ib0x = inX[i], ib0y = inY[i], ib1x = inX[next], ib1y = inY[next];
+            const ob0x = outX[i], ob0y = outY[i], ob1x = outX[next], ob1y = outY[next];
+            const c1 = (ob0x - ib0x) * (ob1y - ib0y) - (ob0y - ib0y) * (ob1x - ib0x);
+            const c2 = (ob1x - ib0x) * (ib1y - ib0y) - (ob1y - ib0y) * (ib1x - ib0x);
+            if (c1 < -1e-6 || c2 < -1e-6) invertedQuads++;
+          }
+          const inArea = 0.5 * inArea2;
+          if (inArea > lp.area * 0.05 && invertedQuads === 0) {
+            wallOk = true;
+            break;
+          }
+          effBaseWall *= 0.7;
+          effWall *= 0.7;
+        }
+        if (!wallOk) {
+          useSolidForLoop = true;
+        }
+      }
+
+      if (useSolidForLoop) {
         // この外周ループに内包される穴ループを抽出
         const myHoles = [];
         for (let hi = 0; hi < holesForLayer.length; hi++) {

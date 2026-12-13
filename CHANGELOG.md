@@ -2,6 +2,24 @@
 
 `BumpMesh_Color` の各バージョンにおける機能追加・変更・不具合修正の記録です。
 
+## [v2.3.0] - 2026-12-13 (ハーフトーン編みマルチボリューム3MF出力・約5倍高速化・薄板中空裏返り＆ツール割当修正)
+### 新機能・改善 (Added & Refinements)
+- **ハーフトーン編み／輪ゴム積層モードのマルチボリューム（マルチパーツ）3MF出力 (`exporter.js`, `main.js`)**:
+  - 単一メッシュ＋マルチマテリアルペインティング（`slic3rpe:mmu_segmentation`）方式では PrusaSlicer 側で隣接レイヤー間に波形が垂直侵食しフラット層のツールパスが乱れる問題を根本解決するため、`exportMultiVolume3MF()` を新規実装。
+  - ツールごとに独立して頂点ウェルディングした完全マニホールドなソリッドを複数ボリューム（`Tool N`）として束ね、`Metadata/Slic3r_PE_model.config`（PrusaSlicer / OrcaSlicer）および `Metadata/model_settings.config`（Bambu Studio / OrcaSlicer）へ `extruder` を直接割り当てる構成に変更。
+- **大幅な高速化・軽量化（約 5 倍高速化・三角形数/ファイルサイズ約 50% 削減） (`weaveTubeGenerator.js`, `exporter.js`)**:
+  - フラット設定ツールの輪郭リサンプリング間隔（0.25〜0.32mm）と編み層（`profileMode === 5`）のピッチ分割数（12→8分割）を最適化。
+  - 頂点ウェルディングをゼロアロケーションの `QuantizedPointMap(1e4)` に置換し、XML 座標フォーマットの正規表現廃止および ZIP 圧縮レベル最適化（`level: 1`）により、402 レイヤーの大規模薄板モデルで 52.5 秒 → 10.6 秒、63.2 MB → 32.3 MB へ短縮・軽量化。
+
+### 修正 (Bug Fixes)
+- **ツール割当変更・並び替え時の編み／フラット設定の不整合修正 (`main.js`)**:
+  - パレット行のツール番号ドロップダウン変更・ドラッグ並び替え時に旧 `toolId` の `toolWeaveModes` 設定を新 `toolId` へ自動移行し、UI 再描画と自動保存を同期するよう修正。
+- **薄板モデルでの中空内壁裏返り・板化バグの修正 (`weaveTubeGenerator.js`)**:
+  - 半肉厚クランプ（`rawHalfWidth * 0.65`）と内壁ループ面積・リング面裏返り検証およびノズル径基準（`minPrintableWall`）の自動中実フォールバックを追加し、極薄断面での自己交差・スライサー破綻を解消。
+  - `stitchSegmentsToLoops` で 1.0mm 以上の未接続ギャップを一直線で閉じないようガードを追加。
+- **`.bumpmesh` プロジェクト復元時のパレット UI 未更新バグ修正 (`main.js`)**:
+  - `applySettingsSnapshot()` の未定義関数呼び出しを `renderPaletteUI()` / `renderInterleavedUI()` に修正。
+
 ## [v2.2.0] - 2026-12-05 (交互積層「サブレイヤー階段化（曲面・斜面の縞防止）」オプション追加・全14言語対応)
 ### 新機能・改善 (Added & Refinements)
 - **サブレイヤー階段化ジェネレーターの新規実装 (`sublayerSlicing.js`)**:
