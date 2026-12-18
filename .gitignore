@@ -21,3 +21,13 @@ scratch/
 .DS_Store
 vercel.json
 docs/color_thumbnail_3mf/
+
+# Exclude internal dev notes, drafts, and posters (keep docs/images/)
+CONTEXT.md
+exhibition_poster_a4.html
+printables_description.html
+test-paint-tree.mjs
+docs/*
+!docs/images/
+!docs/images/**
+
