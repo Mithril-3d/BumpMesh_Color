@@ -728,9 +728,11 @@ export function generateWeaveRubberBandTube({
             else if (activeTool === toolB) exposure = 1.0 - tAffinity;
             else exposure = 0.0;
           } else if (toolIds.length >= 2) {
-            exposure = (activeTool === targetTool)
-              ? 1.0
-              : (blendWeight !== undefined ? (activeTool === toolIds[0] ? blendWeight : (1.0 - blendWeight)) : 0.0);
+            if (blendWeight !== undefined) {
+              exposure = (activeTool === toolIds[0]) ? blendWeight : (1.0 - blendWeight);
+            } else {
+              exposure = (activeTool === targetTool) ? 1.0 : 0.0;
+            }
           } else {
             exposure = (activeTool === targetTool) ? 1.0 : 0.0;
           }

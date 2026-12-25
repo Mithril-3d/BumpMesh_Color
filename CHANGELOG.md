@@ -2,6 +2,31 @@
 
 `BumpMesh_Color` の各バージョンにおける機能追加・変更・不具合修正の記録です。
 
+## [v2.4.0] - 2026-12-25 (3MF読込・出力の大幅高速化＆Worker化・ビューポート右上ツールバー・エクスポート2ボタン統合・多数の重要バグ修正)
+### 新機能・UI/UX改善 (Added & UX Improvements)
+- **3MF 読み込み・出力の大幅高速化＆Web Worker 化 (`stlLoader.js`, `exporter.js`, `export3mfWorker.js`, `fflateCompat.js`)**:
+  - 3MF 読み込み時の `<vertex>` / `<triangle>` 抽出を `DOMParser` 非経由の直接テキスト走査パーサへ刷新し、`readXML` キャッシュを導入（OBJ / ZIP テクスチャ付きモデルの処理は完全維持）。
+  - 3MF 出力（頂点ウェルド・XML生成・ZIP圧縮）を専用 Web Worker（`export3mfWorker.js`）へ移行し、`Transferable` ゼロコピー転送でメインスレッドのフリーズを解消（Worker 非対応環境では自動フォールバック）。
+  - `Slic3r_facets_annotation.json` のストリーム直接生成、単色 3MF の `BigInt` ビットパック重複排除、配列チャンク式 XML ライター、および PNG サムネイルの無圧縮格納（`level: 0`）により出力速度とメモリ効率を大幅改善。
+- **ビューポート右上のフローティング・クイックツールバー追加 (`index.html`, `style.css`, `main.js`)**:
+  - 3D ビューポート右上に **回転（ギズモ＆X/Y/Z `±90°` ポップオーバー）**・**マウス完結スケール調整（50%〜200%プリセット・スライダー・`±5%`ボタン・ホイール微調整・均一ロック）**・**面合わせ（Place on Face）**・**カメラ全体フィット** のアイコンバーを配置（サイドバー側の既存 UI も維持）。
+- **エクスポートの 2 ボタン統合＆短縮ファイル名 (`index.html`, `style.css`, `main.js`, `i18n/ja.js`, `i18n/en.js`)**:
+  - フッターを **「1ツールで出力 (STL/3MF) ▾」**（ポップオーバーで STL / 3MF を選択）と **「Export Multi-Tool 3MF」** の 2 ボタンへ整理。
+  - PrusaSlicer / Prusa Connect 転送エラーを防ぐため出力ファイル名を短縮（例: `モデル名_filament_2T.3mf`, `モデル名_curvature_2T.3mf`, `モデル名_テクスチャ名_4T.3mf`）し、多色フィラメント／自動陰影モード時はテクスチャ名ではなくモード名を自動付与。
+- **サイドバー操作性・ワークフロー改善 (`index.html`, `style.css`, `main.js`, `turingController.js`)**:
+  - サイドバー最上部に 1 クリック・クイックジャンプバー（`Model / Tex / Color / Map / Disp / Mask / Export`）、アコーディオン開閉状態の `localStorage` 保存、見出しサマリーバッジ、Sticky Footer 内インライン解像度バー＆自動提案ボタンを追加。
+  - マスクペイント起動時にビューポート上部へフローティングバー（`Paint / Eraser`, `Undo`, `Done`）を表示し、スマホ・タブレット端末でも消しゴム切替が可能に。
+  - 3D Mesh Turing のランダムシード押下時に未リメッシュなら「均一リメッシュ → シード投入 → 成長開始」まで自動連続実行。`Escape` キーによる各種モーダル閉じ統一、Rotate `±90°` ボタン、天井面フラット化の連動角度バッジを追加。
+
+### 修正 (Bug Fixes)
+- **単色 3MF (`export3MF`) の `_rels/.rels` に `</Relationships>` 閉じタグが欠落していた XML 破損バグを修正 (`exporter.js`)**。
+- **Curvature（自動陰影／曲率）機能の横断修正 (`previewMaterial.js`, `exportPipeline.js`, `displacement.js`, `meshCurvature.js`, `weaveTubeGenerator.js`)**:
+  - 3D プレビューシェーダーで `curvatureAttr` が `0.0` ハードコードだった不具合、エクスポート時の細分化前後頂点 ID 不整合、小メッシュ／高次数頂点での BFS キューバグ、ウィーブ出力での連続階調張り付きをすべて修正。
+- **ハーフトーン編みの波長ピッチ・振幅スライダーが 3D プレビューに反映されないバグを修正 (`main.js`, `previewMaterial.js`)**:
+  - `weavePitch` から `interleavedWaveCount` をリアルタイム計算してシェーダーへ渡し、`weaveAmp` が頂点変位・色コントラスト双方に反映されるよう修正。
+- **エクスポート・ローダー・メッシュ処理のクラッシュ・不具合修正 (`main.js`, `stepLoader.js`, `stlLoader.js`, `meshPartition.js`, `exportPipeline.js`, `displacement.js`, `textureGenerator.js`, `meshRepair.js`, `meshValidation.js`, `decimation.js`, `smartResolution.js`, `textureAnalysis.js`, `layerBlending.js`, `layerSlicing.js`, `viewer.js`, `i18n.js`)**:
+  - Worker 失敗時フォールバックの `runExportPipeline` 未インポート、プロシージャルカラー出力時の `const exportEntry` 再代入クラッシュ、STEP 推定タイマーによる本インポート永久ハング、RGBA 頂点カラー読込時の `RangeError`、除外三角形の平面距離法線ミス、通常出力時の `lockedFaces` 常時ロック、Cubic マッピング時の Interleaved スキップ、`textureGenerator` の `inversion` パス累積、209万頂点超のエッジキー精度溢れ、詳細診断の空間ハッシュフリーズ、`viewer.js` タッチロック・リサイズ0除算、i18n 欠落4キー追加・失敗キャッシュ修正等を一括解消。
+
 ## [v2.3.0] - 2026-12-13 (ハーフトーン編みマルチボリューム3MF出力・約5倍高速化・薄板中空裏返り＆ツール割当修正)
 ### 新機能・改善 (Added & Refinements)
 - **ハーフトーン編み／輪ゴム積層モードのマルチボリューム（マルチパーツ）3MF出力 (`exporter.js`, `main.js`)**:

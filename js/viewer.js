@@ -32,6 +32,7 @@ let _needsRender = true;
 let _diagEdges = null;       // LineSegments2 for open/non-manifold edges
 let _diagFaces = [];         // Array of THREE.Mesh overlays for face highlights
 let _turntable = null;       // { last, onStop } while the camera auto-orbits the model
+let _lastKnownPivot = null;  // persists between drags as fallback, reset on loadGeometry
 
 const _TURNTABLE_RAD_PER_S = (2 * Math.PI) / 24;   // one revolution every 24 s
 const _Z_AXIS = new THREE.Vector3(0, 0, 1);
@@ -240,7 +241,6 @@ export function initViewer(canvas) {
   // neither the camera view nor the target "snaps" to the clicked point.
   const _orbitRaycaster = new THREE.Raycaster();
   let _customPivot     = null;   // active pivot for the current drag
-  let _lastKnownPivot  = null;   // persists between drags as fallback
   let _lastPointer     = null;
 
   // Small red sphere shown at the orbit centre during a drag
@@ -425,13 +425,15 @@ export function initViewer(canvas) {
     _needsRender = true;
   }, { passive: false });
 
-  renderer.domElement.addEventListener('touchend', (e) => {
-    if (e.touches.length < 2) {
+  const _endPinch = (e) => {
+    if (_pinchDist !== null && (!e.touches || e.touches.length < 2)) {
       _pinchDist = null;
       _pinchMid  = null;
       controls.enabled = true;
     }
-  });
+  };
+  renderer.domElement.addEventListener('touchend', _endPinch);
+  renderer.domElement.addEventListener('touchcancel', _endPinch);
 
   // Cursor-centric zoom: zoom toward the mouse pointer instead of screen centre
   renderer.domElement.addEventListener('wheel', (e) => {
@@ -541,6 +543,7 @@ function onResize() {
   const el = renderer.domElement.parentElement;
   const w = el.clientWidth;
   const h = el.clientHeight;
+  if (w === 0 || h === 0) return;
   renderer.setSize(w, h, false);
   const aspect = w / h;
   // Update both cameras so switching stays seamless
@@ -551,11 +554,13 @@ function onResize() {
   perspCamera.aspect = aspect;
   perspCamera.updateProjectionMatrix();
   // LineMaterial needs the actual pixel resolution to compute linewidth correctly
+  const pw = w * renderer.getPixelRatio();
+  const ph = h * renderer.getPixelRatio();
   if (wireframeLines) {
-    wireframeLines.material.resolution.set(
-      w * renderer.getPixelRatio(),
-      h * renderer.getPixelRatio(),
-    );
+    wireframeLines.material.resolution.set(pw, ph);
+  }
+  if (_diagEdges) {
+    _diagEdges.material.resolution.set(pw, ph);
   }
   requestRender();
 }
@@ -580,6 +585,7 @@ function disposeGroup(group) {
  * @param {THREE.Material} [material] – if omitted, a default material is used
  */
 export function loadGeometry(geometry, material) {
+  _lastKnownPivot = null;
   // Clear previous mesh
   while (meshGroup.children.length) {
     const old = meshGroup.children[0];
@@ -1026,8 +1032,8 @@ export function setDiagEdges(positions, color = 0xff0000) {
     linewidth: 3,
     depthTest: false,
     resolution: new THREE.Vector2(
-      renderer.domElement.width  * renderer.getPixelRatio(),
-      renderer.domElement.height * renderer.getPixelRatio(),
+      renderer.domElement.width,
+      renderer.domElement.height,
     ),
   });
 

@@ -29,7 +29,7 @@ export function sliceMeshWatertight(positions, normals, minZ, thickness, totalLa
         if (excludeWeights[i * 3] > 0.99) triExcl[i] = 1;
       }
     }
-    return { positions, normals, triExcluded: triExcl };
+    return { positions, normals, layers: new Int32Array(triCount), triExcluded: triExcl };
   }
 
   const SNAP_TOL = 0.0005; // 0.5 um cut-plane snap tolerance

@@ -11,17 +11,17 @@ import { initViewer, loadGeometry, setMeshMaterial, setMeshGeometry, setWirefram
          clearDiagOverlays, setDiagEdges, addDiagFaces,
          setRotationGizmo, isGizmoDragging, getViewerThumbnail,
          generateColorThumbnail,
-         updateSceneBounds, fitCameraToMesh, setTurntable } from './viewer.js?v=20260929_130';
-import { loadModelFile, computeBounds, getTriangleCount, loadSTLFromUrl, loadOBJFromUrl }  from './stlLoader.js?v=20261129_01';
-import { estimateStep } from './stepLoader.js?v=20260908d';
+         updateSceneBounds, fitCameraToMesh, setTurntable } from './viewer.js?v=20261225_01';
+import { loadModelFile, computeBounds, getTriangleCount, loadSTLFromUrl, loadOBJFromUrl }  from './stlLoader.js?v=20261225_01';
+import { estimateStep } from './stepLoader.js?v=20261225_01';
 import { resolveStepSettings } from './stepConvert.js?v=20260908d';
-import { computeSmartResolution } from './smartResolution.js?v=20260908d';
+import { computeSmartResolution } from './smartResolution.js?v=20261225_01';
 import { loadFullPreset, buildThumbPreviewPreset, prefetchDefaultFavourites, loadCustomTexture, IMAGE_PRESETS }  from './presetTextures.js?v=20261121_07';
 import { getCustomTextureFile } from './customTextures.js?v=20260929_130';
 import { initTextureGallery } from './textureGallery.js?v=20261128_05';
 import { initSidebarToggle } from './sidebarToggle.js?v=20260929_130';
-import { initTuringController } from './turingController.js?v=20261002_143';
-import { computeMeshCurvatureShading } from './meshCurvature.js?v=20261003_151';
+import { initTuringController } from './turingController.js?v=20261225_01';
+import { computeMeshCurvatureShading } from './meshCurvature.js?v=20261225_01';
 import {
   computeAutoFitDimensions,
   createCylinderGeometry,
@@ -38,14 +38,15 @@ import {
   schlickBias,
   applyProfile,
   lerpColor,
-} from './textureGenerator.js?v=20260929_130';
-import { createPreviewMaterial, updateMaterial, MAX_LAYERS } from './previewMaterial.js?v=20261128_04';
+} from './textureGenerator.js?v=20261225_01';
+import { createPreviewMaterial, updateMaterial, MAX_LAYERS } from './previewMaterial.js?v=20261225_01';
 import { PaintTree } from './paintTree.js';
 import { subdivide }          from './subdivision.js?v=20260908d';
 import { regularizeMesh }     from './regularize.js?v=20260908d';
-import { exportSTL, export3MF, exportMultiColor3MF } from './exporter.js?v=20261213_02';
+import { exportSTL, export3MF, exportMultiColor3MF } from './exporter.js?v=20261225_01';
+import { runExportPipeline } from './exportPipeline.js?v=20261225_01';
 import { quantizeImage, quantizeImageWithPalette, getToolAtUV } from './colorQuantization.js?v=20261121_04';
-import { assignToolsToTriangles, isPointInTri } from './meshPartition.js?v=20260909e';
+import { assignToolsToTriangles, isPointInTri } from './meshPartition.js?v=20261225_01';
 import {
   getLayerIndex,
   getInterleavedToolAtLayer,
@@ -55,22 +56,22 @@ import {
   computeMultiColorBlend,
   computeFilamentBlend,
   generateInterleavedTable
-} from './layerBlending.js?v=20261128_01';
-import { sliceMeshWatertight, applyLayerAlignedDisplacement } from './layerSlicing.js?v=20261128_01';
+} from './layerBlending.js?v=20261225_01';
+import { sliceMeshWatertight, applyLayerAlignedDisplacement } from './layerSlicing.js?v=20261225_01';
 import { generateSublayerStaircaseMesh } from './sublayerSlicing.js?v=20261205_03';
-import { generateWeaveRubberBandTube } from './weaveTubeGenerator.js?v=20261213_02';
-import { sampleRGBBilinear } from './displacement.js?v=20260929_130';
+import { generateWeaveRubberBandTube } from './weaveTubeGenerator.js?v=20261225_01';
+import { sampleRGBBilinear } from './displacement.js?v=20261225_01';
 import { buildAdjacency, bucketFill,
          buildExclusionOverlayGeo, buildFaceWeights } from './exclusion.js?v=20260908d';
 import { buildSoftExclusion, softPaintedFaces } from './softMask.js';
 import { runFastDiagnostics, runExpensiveDiagnostics,
-         getEdgePositions, getShellAssignments } from './meshValidation.js?v=20260908d';
-import { t, tHtml, initLang, setLang, getLang, applyTranslations, TRANSLATIONS } from './i18n.js?v=20261128_02';
+         getEdgePositions, getShellAssignments } from './meshValidation.js?v=20261225_01';
+import { t, tHtml, initLang, setLang, getLang, applyTranslations, TRANSLATIONS } from './i18n.js?v=20261225_01';
 import { getScaleReferenceLengths, computeUV, MODE_CYLINDRICAL, MODE_MESH_UV, MODE_SURFACE_NORMAL,
          isStampActive, stampFrame, stampUV, stampUntouchedFaces, buildStampDepth,
          STAMP_DEPTH_RES, stampAxes, stampSurfaceAt } from './mapping.js?v=20261031_2115';
 import { QuantizedPointMap } from './meshIndex.js';
-import { APP_VERSION } from './version.js?v=20261213_04';
+import { APP_VERSION } from './version.js?v=20261225_01';
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
 
 // ── State ─────────────────────────────────────────────────────────────────────
@@ -2186,7 +2187,7 @@ initTuringController({
   regularizeMesh: (geo, p, len, opts) => regularizeMesh(geo, p, len, opts),
   getRegularizeOpts: () => _regularizeOpts(),
   getExcludedFaces: () => excludedFaces,
-  getInvertMask: () => (typeof invertMask !== 'undefined' ? invertMask : false),
+  getInvertMask: () => selectionMode,
   buildFaceWeights: (geo, faces, inv) => buildCombinedFaceWeights(geo, faces, inv, settings),
   hasExclusionOrAngleMask: () => (excludedFaces && excludedFaces.size > 0) || (settings.bottomAngleLimit > 0) || (settings.topAngleLimit > 0) || (settings.mappingMode === 3),
 });
@@ -2891,6 +2892,13 @@ function renderInterleavedUI() {
   settings.interleavedProfileMode = interleavedSettings.profileMode;
   settings.interleavedWeavePitch  = interleavedSettings.weavePitch ?? 1.50;
   settings.interleavedWeaveAmp    = interleavedSettings.weaveAmp ?? 0.60;
+  {
+    const sx = currentBounds ? (currentBounds.max.x - currentBounds.min.x) : 40;
+    const sy = currentBounds ? (currentBounds.max.y - currentBounds.min.y) : 40;
+    const rAvg = Math.max(1.0, (sx + sy) * 0.25);
+    const pitch = Math.max(0.2, settings.interleavedWeavePitch);
+    settings.interleavedWaveCount = Math.max(6, Math.round((2.0 * Math.PI * rAvg) / pitch));
+  }
   settings.interleavedShadingMode = interleavedSettings.shadingMode;
   settings.interleavedGamma       = interleavedSettings.gamma ?? 1.0;
   settings.interleavedInvertTools = !!interleavedSettings.invertTools;
@@ -3978,6 +3986,97 @@ function wireEvents() {
   });
 
   // ── Model Scale Controls ──
+  const vpScaleBtn = document.getElementById('vp-scale-btn');
+  const vpScalePopover = document.getElementById('vp-scale-popover');
+  const vpScaleLockBtn = document.getElementById('vp-scale-lock-btn');
+  const vpScaleResetBtn = document.getElementById('vp-scale-reset-btn');
+  const vpScaleSliders = {
+    x: document.getElementById('vp-scale-slider-x'),
+    y: document.getElementById('vp-scale-slider-y'),
+    z: document.getElementById('vp-scale-slider-z'),
+  };
+  const vpScaleVals = {
+    x: document.getElementById('vp-scale-val-x'),
+    y: document.getElementById('vp-scale-val-y'),
+    z: document.getElementById('vp-scale-val-z'),
+  };
+  const syncVpScaleUI = () => {
+    const vals = {
+      x: Math.max(1, parseFloat(modelScaleXInput?.value) || 100),
+      y: Math.max(1, parseFloat(modelScaleYInput?.value) || 100),
+      z: Math.max(1, parseFloat(modelScaleZInput?.value) || 100),
+    };
+    for (const ax of ['x', 'y', 'z']) {
+      if (vpScaleSliders[ax]) vpScaleSliders[ax].value = String(Math.min(300, Math.max(10, Math.round(vals[ax]))));
+      if (vpScaleVals[ax]) vpScaleVals[ax].textContent = `${Math.round(vals[ax])}%`;
+    }
+    if (vpScaleLockBtn) {
+      vpScaleLockBtn.classList.toggle('active', _scaleUniform);
+      vpScaleLockBtn.textContent = _scaleUniform ? '🔒' : '🔓';
+    }
+  };
+  const applyVpScaleAxis = (axis, newVal) => {
+    const clamped = Math.max(1, Math.min(1000, Math.round(newVal)));
+    const map = { x: modelScaleXInput, y: modelScaleYInput, z: modelScaleZInput };
+    if (map[axis]) map[axis].value = String(clamped);
+    onModelScaleInput(axis, false);
+    syncVpScaleUI();
+  };
+
+  if (vpScaleBtn && vpScalePopover) {
+    vpScaleBtn.addEventListener('click', () => {
+      const willOpen = vpScalePopover.classList.contains('hidden');
+      if (willOpen && rotateActive) toggleRotateMode(false);
+      vpScalePopover.classList.toggle('hidden', !willOpen);
+      vpScaleBtn.classList.toggle('active', willOpen);
+      if (willOpen) syncVpScaleUI();
+    });
+  }
+  if (vpScaleLockBtn) {
+    vpScaleLockBtn.addEventListener('click', () => {
+      modelScaleLockBtn?.click();
+      syncVpScaleUI();
+    });
+  }
+  if (vpScaleResetBtn) {
+    vpScaleResetBtn.addEventListener('click', () => {
+      modelScaleResetBtn?.click();
+      syncVpScaleUI();
+    });
+  }
+  document.querySelectorAll('.vp-scale-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const v = parseFloat(btn.dataset.scale) || 100;
+      modelScaleXInput.value = String(v);
+      modelScaleYInput.value = String(v);
+      modelScaleZInput.value = String(v);
+      onModelScaleInput('x', false);
+      syncVpScaleUI();
+    });
+  });
+  document.querySelectorAll('.vp-scale-step-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const axis = btn.dataset.axis;
+      const delta = parseFloat(btn.dataset.delta) || 0;
+      const map = { x: modelScaleXInput, y: modelScaleYInput, z: modelScaleZInput };
+      const cur = parseFloat(map[axis]?.value) || 100;
+      applyVpScaleAxis(axis, cur + delta);
+    });
+  });
+  for (const ax of ['x', 'y', 'z']) {
+    const sl = vpScaleSliders[ax];
+    if (!sl) continue;
+    sl.addEventListener('input', () => applyVpScaleAxis(ax, parseFloat(sl.value)));
+    sl.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const step = e.shiftKey ? 1 : 5;
+      const dir = e.deltaY < 0 ? 1 : -1;
+      const map = { x: modelScaleXInput, y: modelScaleYInput, z: modelScaleZInput };
+      const cur = parseFloat(map[ax]?.value) || 100;
+      applyVpScaleAxis(ax, cur + dir * step);
+    }, { passive: false });
+  }
+
   if (modelScaleControls) {
     modelScaleLockBtn.addEventListener('click', () => {
       _scaleUniform = !_scaleUniform;
@@ -3989,6 +4088,7 @@ function wireEvents() {
         modelScaleZInput.value = valX;
         onModelScaleInput('x', false);
       }
+      syncVpScaleUI();
     });
 
     modelScaleResetBtn.addEventListener('click', () => {
@@ -3997,6 +4097,7 @@ function wireEvents() {
       modelScaleYInput.value = '100';
       modelScaleZInput.value = '100';
       onModelScaleInput('x', false);
+      syncVpScaleUI();
       fitCameraToMesh();
     });
 
@@ -4008,9 +4109,11 @@ function wireEvents() {
       const axis = ['x', 'y', 'z'][idx];
       inp.addEventListener('input', () => {
         onModelScaleInput(axis, false);
+        syncVpScaleUI();
       });
       inp.addEventListener('change', () => {
         onModelScaleInput(axis, false);
+        syncVpScaleUI();
       });
       inp.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
@@ -4030,9 +4133,45 @@ function wireEvents() {
   rotateBtn.addEventListener('click', () => {
     toggleRotateMode(!rotateActive);
   });
+  const vpRotateBtn = document.getElementById('vp-rotate-btn');
+  const vpPlaceFaceBtn = document.getElementById('vp-place-face-btn');
+  const vpFitCameraBtn = document.getElementById('vp-fit-camera-btn');
+  const vpRotateResetBtn = document.getElementById('vp-rotate-reset-btn');
+  const vpRotateDoneBtn = document.getElementById('vp-rotate-done-btn');
+  if (vpRotateBtn) {
+    vpRotateBtn.addEventListener('click', () => toggleRotateMode(!rotateActive));
+  }
+  if (vpPlaceFaceBtn) {
+    vpPlaceFaceBtn.addEventListener('click', () => togglePlaceOnFace(!placeOnFaceActive));
+  }
+  if (vpFitCameraBtn) {
+    vpFitCameraBtn.addEventListener('click', () => {
+      const fitBtn = document.getElementById('model-scale-fit-btn');
+      if (fitBtn) fitBtn.click();
+    });
+  }
+  if (vpRotateResetBtn) {
+    vpRotateResetBtn.addEventListener('click', () => rotateResetBtn.click());
+  }
+  if (vpRotateDoneBtn) {
+    vpRotateDoneBtn.addEventListener('click', () => rotateApplyBtn.click());
+  }
   rotateApplyBtn.addEventListener('click', () => {
     applyRotationFromInputs();
     toggleRotateMode(false);
+  });
+  document.querySelectorAll('.rotate-quick-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!currentGeometry) return;
+      if (!rotateActive) toggleRotateMode(true);
+      const axis = btn.dataset.axis;
+      const deg = parseFloat(btn.dataset.deg) || 0;
+      const inputMap = { x: rotateXInput, y: rotateYInput, z: rotateZInput };
+      const inp = inputMap[axis];
+      if (!inp) return;
+      inp.value = String((parseFloat(inp.value) || 0) + deg);
+      applyRotationFromInputs();
+    });
   });
   rotateResetBtn.addEventListener('click', () => {
     if (!currentGeometry || !_rotateOriginalPositions) return;
@@ -4097,10 +4236,29 @@ function wireEvents() {
   const startExport = (format) => {
     handleExport(format);
   };
-  exportBtn.addEventListener('click', () => startExport('stl'));
-  export3mfBtn.addEventListener('click', () => startExport('3mf'));
+  const exportSingleTrigger = document.getElementById('export-single-trigger');
+  const exportSingleMenu    = document.getElementById('export-single-menu');
+  const closeExportSingleMenu = () => {
+    if (exportSingleMenu) exportSingleMenu.classList.add('hidden');
+    if (exportSingleTrigger) exportSingleTrigger.setAttribute('aria-expanded', 'false');
+  };
+  if (exportSingleTrigger && exportSingleMenu) {
+    exportSingleTrigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = exportSingleMenu.classList.contains('hidden');
+      exportSingleMenu.classList.toggle('hidden', !willOpen);
+      exportSingleTrigger.setAttribute('aria-expanded', String(willOpen));
+    });
+    document.addEventListener('click', (e) => {
+      if (!exportSingleMenu.classList.contains('hidden') && !exportSingleTrigger.contains(e.target) && !exportSingleMenu.contains(e.target)) {
+        closeExportSingleMenu();
+      }
+    });
+  }
+  exportBtn.addEventListener('click', () => { closeExportSingleMenu(); startExport('stl'); });
+  export3mfBtn.addEventListener('click', () => { closeExportSingleMenu(); startExport('3mf'); });
   if (exportMultiColor3mfBtn) {
-    exportMultiColor3mfBtn.addEventListener('click', () => startExport('multicolor-3mf'));
+    exportMultiColor3mfBtn.addEventListener('click', () => { closeExportSingleMenu(); startExport('multicolor-3mf'); });
   }
 
   // ── Color & Multi-Tool listeners ──
@@ -4149,7 +4307,7 @@ function wireEvents() {
         runColorQuantization();
       }
       if (exportMultiColor3mfBtn) {
-        exportMultiColor3mfBtn.disabled = !isEnabled || (activeMapEntry === null || currentGeometry === null);
+        exportMultiColor3mfBtn.disabled = !isEnabled || currentGeometry === null || (activeMapEntry === null && !_isProceduralColorActive());
       }
       updatePreview();
     });
@@ -4196,7 +4354,17 @@ function wireEvents() {
   initInterleavedEvents();
   renderInterleavedUI();
 
-  // ── Collapsible Sidebar Sections (Accordion UX) ──
+  // ── Collapsible Sidebar Sections (Accordion UX + Persistence + Summary Badges) ──
+  const COLLAPSED_STORAGE_KEY = 'bumpmesh-collapsed-sections';
+  let savedCollapsed = {};
+  try {
+    savedCollapsed = JSON.parse(localStorage.getItem(COLLAPSED_STORAGE_KEY) || '{}') || {};
+  } catch { savedCollapsed = {}; }
+
+  const saveCollapsedState = () => {
+    try { localStorage.setItem(COLLAPSED_STORAGE_KEY, JSON.stringify(savedCollapsed)); } catch {}
+  };
+
   document.querySelectorAll('#settings-panel .panel-section:not(#advanced-section)').forEach((sec) => {
     const h2 = sec.querySelector(':scope > h2, :scope > .model-presets-header > h2, :scope > .section-header-row > h2');
     if (!h2) return;
@@ -4204,24 +4372,28 @@ function wireEvents() {
     h2.classList.add('section-collapse-trigger');
     h2.setAttribute('role', 'button');
     h2.setAttribute('tabindex', '0');
-    h2.setAttribute('aria-expanded', 'true');
+
+    // Add summary badge for collapsed visibility
+    if (sec.id && !h2.querySelector('.section-summary-badge')) {
+      const badge = document.createElement('span');
+      badge.className = 'section-summary-badge';
+      badge.dataset.summaryFor = sec.id;
+      h2.appendChild(badge);
+    }
+
+    const initiallyCollapsed = !!(sec.id && savedCollapsed[sec.id]);
+    if (initiallyCollapsed) sec.classList.add('is-collapsed');
+    h2.setAttribute('aria-expanded', String(!initiallyCollapsed));
+
     const toggleSection = () => {
       const collapsed = sec.classList.toggle('is-collapsed');
       h2.setAttribute('aria-expanded', String(!collapsed));
+      if (sec.id) {
+        savedCollapsed[sec.id] = collapsed;
+        saveCollapsedState();
+      }
     };
-    if (h2.id === 'displacement-map-title') {
-      // Avoid flickering collapse/expand when double-clicking for secret Pattern Generator
-      let clickTimer = null;
-      h2.addEventListener('click', () => {
-        if (clickTimer) clearTimeout(clickTimer);
-        clickTimer = setTimeout(() => { clickTimer = null; toggleSection(); }, 220);
-      });
-      h2.addEventListener('dblclick', () => {
-        if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; }
-      });
-    } else {
-      h2.addEventListener('click', toggleSection);
-    }
+    h2.addEventListener('click', toggleSection);
     h2.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
@@ -4229,6 +4401,67 @@ function wireEvents() {
       }
     });
   });
+
+  // ── Quick Jump Bar ──
+  document.querySelectorAll('#sidebar-jump-bar .jump-bar-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetId = btn.dataset.jump;
+      const target = targetId ? document.getElementById(targetId) : null;
+      if (!target) return;
+      if (target.classList.contains('is-collapsed')) {
+        target.classList.remove('is-collapsed');
+        const h2 = target.querySelector('.section-collapse-trigger');
+        if (h2) h2.setAttribute('aria-expanded', 'true');
+        savedCollapsed[targetId] = false;
+        saveCollapsedState();
+      }
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      target.classList.add('jump-flash');
+      setTimeout(() => target.classList.remove('jump-flash'), 600);
+    });
+  });
+
+  const footerSmartResBtn = document.getElementById('footer-smart-res-btn');
+  if (footerSmartResBtn) {
+    footerSmartResBtn.addEventListener('click', () => {
+      if (smartResBtn && !smartResBtn.disabled) applySmartResolution();
+    });
+  }
+
+  const flatTopAngleBadge = document.getElementById('color-flat-top-angle-badge');
+  if (flatTopAngleBadge) {
+    flatTopAngleBadge.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const target = document.getElementById('section-masking');
+      if (!target) return;
+      target.classList.remove('is-collapsed');
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      target.classList.add('jump-flash');
+      setTimeout(() => target.classList.remove('jump-flash'), 600);
+    });
+  }
+
+  const maskFloatingEraseBtn = document.getElementById('mask-floating-erase-btn');
+  const maskFloatingUndoBtn  = document.getElementById('mask-floating-undo-btn');
+  const maskFloatingDoneBtn  = document.getElementById('mask-floating-done-btn');
+  if (maskFloatingEraseBtn) {
+    maskFloatingEraseBtn.addEventListener('click', () => {
+      eraseMode = !eraseMode;
+      maskFloatingEraseBtn.classList.toggle('is-eraser', eraseMode);
+      maskFloatingEraseBtn.textContent = eraseMode ? 'Eraser' : 'Paint';
+    });
+  }
+  if (maskFloatingUndoBtn) {
+    maskFloatingUndoBtn.addEventListener('click', () => {
+      if (typeof performUndo === 'function') performUndo();
+    });
+  }
+  if (maskFloatingDoneBtn) {
+    maskFloatingDoneBtn.addEventListener('click', () => {
+      if (exclusionTool) setExclusionTool(null);
+    });
+  }
 
   // ── Advanced / Beta Features panel: collapse toggle + bake action ──
   advancedToggle.addEventListener('click', () => {
@@ -4585,6 +4818,23 @@ function wireEvents() {
       if (exclusionTool) setExclusionTool(null);
       licenseOverlay.classList.add('hidden');
       imprintOverlay.classList.add('hidden');
+      const interleavedOverlay = document.getElementById('interleaved-map-overlay');
+      if (interleavedOverlay) interleavedOverlay.classList.add('hidden');
+      const texgenOverlay = document.getElementById('texgen-overlay');
+      if (texgenOverlay) texgenOverlay.classList.add('hidden');
+      const exportSingleMenu = document.getElementById('export-single-menu');
+      if (exportSingleMenu) exportSingleMenu.classList.add('hidden');
+      const exportSingleTrigger = document.getElementById('export-single-trigger');
+      if (exportSingleTrigger) exportSingleTrigger.setAttribute('aria-expanded', 'false');
+      const vpScalePopover = document.getElementById('vp-scale-popover');
+      const vpScaleBtn = document.getElementById('vp-scale-btn');
+      if (vpScalePopover) vpScalePopover.classList.add('hidden');
+      if (vpScaleBtn) vpScaleBtn.classList.remove('active');
+      const turingCloseBtn = document.getElementById('turing-close-btn');
+      const turingPanel = document.getElementById('turing-panel');
+      if (turingPanel && !turingPanel.classList.contains('hidden') && turingCloseBtn) {
+        turingCloseBtn.click();
+      }
       closeStepDialog();
       _clearShiftLinePreview();
     }
@@ -4654,6 +4904,20 @@ function setExclusionTool(tool) {
   }
   exclBrushBtn.classList.toggle('active', exclusionTool === 'brush');
   exclBucketBtn.classList.toggle('active', exclusionTool === 'bucket');
+  const maskFloatingBar = document.getElementById('mask-floating-bar');
+  if (maskFloatingBar) {
+    maskFloatingBar.classList.toggle('hidden', !exclusionTool);
+    const lbl = document.getElementById('mask-floating-label');
+    if (lbl && exclusionTool) {
+      lbl.textContent = exclusionTool === 'brush' ? 'Mask: Brush' : 'Mask: Fill';
+    }
+    const eraseBtn = document.getElementById('mask-floating-erase-btn');
+    if (eraseBtn) {
+      if (!exclusionTool) eraseMode = false;
+      eraseBtn.classList.toggle('is-eraser', eraseMode);
+      eraseBtn.textContent = eraseMode ? 'Eraser' : 'Paint';
+    }
+  }
   // Show brush-type row only while brush is active
   exclBrushTypeRow.classList.toggle('hidden', exclusionTool !== 'brush');
   // Show radius row only while brush + radius mode is active
@@ -5491,6 +5755,8 @@ function _endStampDrag() {
 function togglePlaceOnFace(active) {
   placeOnFaceActive = active;
   placeOnFaceBtn.classList.toggle('active', active);
+  const vpPlaceFaceBtn = document.getElementById('vp-place-face-btn');
+  if (vpPlaceFaceBtn) vpPlaceFaceBtn.classList.toggle('active', active);
 
   if (active) {
     // Deactivate exclusion tool
@@ -5668,6 +5934,16 @@ function toggleRotateMode(active) {
   rotateActive = active;
   rotateBtn.classList.toggle('active', active);
   rotateControls.classList.toggle('hidden', !active);
+  const vpRotateBtn = document.getElementById('vp-rotate-btn');
+  const vpRotatePopover = document.getElementById('vp-rotate-popover');
+  if (vpRotateBtn) vpRotateBtn.classList.toggle('active', active);
+  if (vpRotatePopover) vpRotatePopover.classList.toggle('hidden', !active);
+  if (active) {
+    const vpScalePopover = document.getElementById('vp-scale-popover');
+    const vpScaleBtn = document.getElementById('vp-scale-btn');
+    if (vpScalePopover) vpScalePopover.classList.add('hidden');
+    if (vpScaleBtn) vpScaleBtn.classList.remove('active');
+  }
 
   if (active) {
     // Deactivate conflicting modes
@@ -6151,6 +6427,14 @@ function _applyLoadedPresetGeometry(geo, modelName, cylinderOptions = null) {
   setHoverPreview(null);
   _lastHoverTriIdx = -1;
   exclCount.textContent = t('excl.initExcluded');
+  _clearUndoStacks();
+  if (precisionMaskingEnabled) deactivatePrecisionMasking();
+  meshDiagnostics?.classList.add('hidden');
+  lastFastDiag = null;
+  clearDiagHighlight();
+  _cylSilhouetteCanvas = null;
+  _cylSilhouetteGeometry = null;
+  _cylSilhouetteAnchor = null;
 
   const adjData = buildAdjacency(geo);
   triangleAdjacency = adjData.adjacency;
@@ -6472,6 +6756,10 @@ async function handleModelFile(file, stepSettings = null) {
   }
   try {
     const { geometry, bounds, nanCount, degenerateCount, originOffset, step, textureEntry, modelName } = await loadModelFile(file, { settings: stepSettings, onProgress: _setImportProgress });
+    if (mySeq !== _importSeq) {
+      geometry.dispose();
+      return;
+    }
 
     // Invalidate any in-flight async operations tied to the previous model
     precisionToken++;
@@ -6479,7 +6767,12 @@ async function handleModelFile(file, stepSettings = null) {
     exportToken++;
     diagToken++;
 
+    const prevGeo = currentGeometry;
+    const shownGeo = getCurrentMesh()?.geometry;
     currentGeometry = geometry;
+    if (prevGeo && prevGeo !== shownGeo && prevGeo !== geometry) {
+      prevGeo.dispose();
+    }
     document.querySelectorAll('.model-preset-btn').forEach(btn => btn.classList.remove('active'));
     currentPresetKey = null;
     currentBounds   = bounds;
@@ -6653,11 +6946,10 @@ async function handleModelFile(file, stepSettings = null) {
         colorPreviewToggle.checked = true;
         colorPreviewToggle.dispatchEvent(new Event('change', { bubbles: true }));
       }
-    } else if (!activeMapEntry && PRESETS.length > 0) {
+    } else if (!activeMapEntry && !_isProceduralColorActive() && PRESETS.length > 0) {
       const idx = PRESETS.findIndex(p => p != null);
       if (idx >= 0) {
-        const swatches = document.querySelectorAll('.preset-swatch');
-        if (swatches[idx]) selectPreset(idx, swatches[idx]);
+        selectPreset(idx, true);
       }
     }
 
@@ -6911,9 +7203,49 @@ function applySmartResolution() {
   smartResInfo.classList.remove('hidden');
 }
 
+function updateFooterAndSectionSummaries() {
+  const resText = `${Number(settings.refineLength || 1).toFixed(2)}mm · ${(Number(settings.maxTriangles || 750000) / 1e6).toFixed(2)}M`;
+  const footerSummary = document.getElementById('footer-res-summary');
+  if (footerSummary) footerSummary.textContent = resText;
+
+  // Dynamic primary emphasis & disabled sync on export buttons based on Color Mode ON/OFF
+  const colorOn = !!(colorModeToggle && colorModeToggle.checked);
+  const singleTrigger = document.getElementById('export-single-trigger');
+  if (singleTrigger) {
+    singleTrigger.disabled = !!(exportBtn.disabled && export3mfBtn.disabled);
+    singleTrigger.classList.toggle('export-btn-primary', !colorOn);
+  }
+  if (exportMultiColor3mfBtn) {
+    exportMultiColor3mfBtn.classList.toggle('export-btn-primary', colorOn);
+  }
+
+  // Section summary badges
+  const setBadge = (id, text) => {
+    const el = document.querySelector(`.section-summary-badge[data-summary-for="${id}"]`);
+    if (el) el.textContent = text;
+  };
+  if (mappingSelect && mappingSelect.selectedOptions[0]) {
+    setBadge('section-projection', mappingSelect.selectedOptions[0].textContent.trim());
+  }
+  setBadge('section-displacement', `${Number(settings.amplitude ?? 0.5).toFixed(2)}mm`);
+  setBadge('section-transform', `${Math.round(settings.scaleU ?? 25)}×${Math.round(settings.scaleV ?? 25)}mm`);
+  const maskParts = [];
+  if (settings.topAngleLimit > 0) maskParts.push(`Top ${settings.topAngleLimit}°`);
+  if (excludedFaces && excludedFaces.size > 0) maskParts.push(`${excludedFaces.size}f`);
+  setBadge('section-masking', maskParts.length ? maskParts.join(' · ') : 'None');
+  setBadge('section-export', resText);
+  const flatTopAngleBadge = document.getElementById('color-flat-top-angle-badge');
+  if (flatTopAngleBadge) {
+    flatTopAngleBadge.textContent = `${settings.topAngleLimit ?? 0}°`;
+  }
+}
+
 function updateSmartResBtnState() {
-  if (!smartResBtn) return;
-  smartResBtn.disabled = !(currentGeometry && activeMapEntry);
+  const isDisabled = !(currentGeometry && activeMapEntry);
+  if (smartResBtn) smartResBtn.disabled = isDisabled;
+  const footerBtn = document.getElementById('footer-smart-res-btn');
+  if (footerBtn) footerBtn.disabled = isDisabled;
+  updateFooterAndSectionSummaries();
 }
 
 if (smartResBtn) smartResBtn.addEventListener('click', applySmartResolution);
@@ -8307,7 +8639,7 @@ async function handleExport(format = 'stl') {
   let exportSucceeded = false; // set true only after exportSTL so finally can clean up on abort/error
 
   try {
-    const exportEntry = getEffectiveMapEntry();
+    let exportEntry = getEffectiveMapEntry();
 
     // If precision masking is active, bake the refined mesh before exporting.
     // Inside the try so a failure here still releases the busy state in finally.
@@ -8352,6 +8684,7 @@ async function handleExport(format = 'stl') {
       ...settings,
       refineLength: effectiveRefineLength,
       colorSubMode: currentColorSubMode,
+      lockExcludedForColor: format === 'multicolor-3mf',
       palette: currentColorPalette,
       interleavedThickness: interleavedSettings.layerThickness || 0.20,
       interleavedSublayerStaircase: !!interleavedSettings.sublayerStaircase,
@@ -8389,10 +8722,13 @@ async function handleExport(format = 'stl') {
       } : {})
     };
     const pipeInputs = _pipelineInputs ? _pipelineInputs() : null;
-    if (!pipeInputs && !exportEntry) {
-      if (_isProceduralColorActive()) {
+    if (!exportEntry) {
+      const firstLayerWithMap = layers.find(l => l.visible && l.mapEntry);
+      if (firstLayerWithMap) {
+        exportEntry = firstLayerWithMap.mapEntry;
+      } else if (_isProceduralColorActive()) {
         exportEntry = { name: interleavedSettings.shadingSource, imageData: { data: new Uint8ClampedArray([255, 255, 255, 255]) }, width: 1, height: 1 };
-      } else {
+      } else if (!pipeInputs) {
         throw new Error('No active texture entry found');
       }
     }
@@ -8401,6 +8737,9 @@ async function handleExport(format = 'stl') {
       uvs: currentGeometry.attributes.uv ? currentGeometry.attributes.uv.array : null,
       faceWeights: pipeInputs ? (pipeInputs.faceWeights || faceWeights) : faceWeights,
       softExclude: pipeInputs ? pipeInputs.softExclude : null,
+      curvaturePerVertex: (currentCurvatureResult && interleavedSettings.shadingSource === 'curvature')
+        ? currentCurvatureResult.vertexLuminance
+        : null,
       imageData: pipeInputs ? pipeInputs.imageData : exportEntry.imageData,
       imgWidth: pipeInputs ? pipeInputs.imgWidth : exportEntry.width,
       imgHeight: pipeInputs ? pipeInputs.imgHeight : exportEntry.height,
@@ -8429,11 +8768,19 @@ async function handleExport(format = 'stl') {
       );
     }
 
-    const texLabel = pipeInputs?.label || (activeMapEntry ? (activeMapEntry.isCustom ? 'custom' : activeMapEntry.name.replace(/\s+/g, '-')) : 'texture');
-    const ampLabel = settings.amplitude.toFixed(2).replace('.', 'p');
-    const baseName = pipeInputs?.layers
-      ? `${currentStlName}_${texLabel}`
-      : `${currentStlName}_${texLabel}_amp${ampLabel}`;
+    const _shortSlug = (s, maxLen) => {
+      const cleaned = String(s || '')
+        .replace(/[^\w\-\u3040-\u30ff\u4e00-\u9faf]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+      return cleaned.length > maxLen ? cleaned.slice(0, maxLen).replace(/-+$/, '') : (cleaned || 'model');
+    };
+    const modelSlug = _shortSlug(currentStlName || 'model', 18);
+    const rawTexLabel = pipeInputs?.label || (activeMapEntry ? (activeMapEntry.isCustom ? 'custom' : activeMapEntry.name) : 'tex');
+    const shadingSrc = (format === 'multicolor-3mf' && isLayerBlendMode) ? (interleavedSettings.shadingSource || 'texture') : 'texture';
+    const sourceLabel = shadingSrc === 'filament'
+      ? 'filament'
+      : (shadingSrc === 'curvature' ? 'curvature' : _shortSlug(rawTexLabel, 14));
+    const baseName = `${modelSlug}_${sourceLabel}`;
 
     if (format === 'multicolor-3mf') {
         const availableExportTools = (currentColorPalette && currentColorPalette.length > 0)
@@ -8803,7 +9150,7 @@ async function handleExport(format = 'stl') {
                   const t = ql.excludedTriangles[k];
                   if (px < t.minX || px > t.maxX || py < t.minY || py > t.maxY || pz < t.minZ || pz > t.maxZ) continue;
                   if (_sampleTmpN.dot(t.n) < 0.85) continue;
-                  if (Math.abs(_sampleTmpN.dot(_sampleTmpP) - t.planeD) > 0.4) continue;
+                  if (Math.abs(t.n.dot(_sampleTmpP) - t.planeD) > 0.4) continue;
                   if (isPointInTri(_sampleTmpP, t.a, t.b, t.c, t.n)) {
                     layerMasked = true;
                     break;
@@ -8982,12 +9329,11 @@ async function handleExport(format = 'stl') {
         finalGeometry.computeBoundingSphere();
 
         const thumbUrl = generateColorThumbnail(finalGeometry, triTools, exportPalette, 256);
-        const subModeLabel = 'interleaved';
         await exportMultiColor3MF(
           finalGeometry,
           triTools,
           exportPalette,
-          `${baseName}_multicolor_${subModeLabel}_${exportPalette.length}tools.3mf`,
+          `${baseName}_${exportPalette.length}T.3mf`,
           thumbUrl,
           (frac, key) => setProgress(frac, t(key)),
           { multiVolume: isWeaveMode }
@@ -9027,12 +9373,11 @@ async function handleExport(format = 'stl') {
 
         // 2. Restore original model pose on the solid geometry
         _restoreOriginalPose(result.positions, result.normals);
-        const subModeLabel = 'quantized';
         await exportMultiColor3MF(
           finalGeometry,
           triTools,
           exportPalette,
-          `${baseName}_multicolor_${subModeLabel}_${exportPalette.length}tools.3mf`,
+          `${baseName}_q${exportPalette.length}T.3mf`,
           thumbUrl,
           (frac, key) => setProgress(frac, t(key))
         );
@@ -9233,7 +9578,7 @@ async function runPipeline(input, onEvent, isStale) {
     return runExportPipeline(input, onEvent, isStale);
   }
   return new Promise((resolve, reject) => {
-    const cleanup = () => { w.onmessage = null; w.onerror = null; };
+    const cleanup = () => { w.onmessage = null; w.onerror = null; w.onmessageerror = null; };
     const kill = () => { cleanup(); try { w.terminate(); } catch {} _pipelineWorker = null; };
     w.onmessage = (e) => {
       const m = e.data;
@@ -9243,6 +9588,7 @@ async function runPipeline(input, onEvent, isStale) {
       else if (m.type === 'error') { cleanup(); reject(new Error(m.message)); }
     };
     w.onerror = (e) => { kill(); reject(new Error((e && e.message) || 'export worker crashed')); };
+    w.onmessageerror = () => { kill(); reject(new Error('export worker message deserialization failed')); };
     w.postMessage({ cmd: 'run', input });
   });
 }
@@ -10265,13 +10611,13 @@ const DEFAULT_SETTINGS_SNAPSHOT = Object.freeze({
   stampOnce: false, stampCenterX: null, stampCenterY: null, stampCenterZ: null, stampSide: null,
   stampNormalX: null, stampNormalY: null, stampNormalZ: null,
   activeMapName: DEFAULT_PRESET_NAME,
-  colorModeEnabled: false,
+  colorModeEnabled: true,
   colorPreviewEnabled: true,
   colorCount: 4,
   colorSubMode: 0,
-  untexturedToolId: 1,
+  untexturedToolId: 4,
   interleavedThickness: 0.20,
-  interleavedConvex: 0.35,
+  interleavedConvex: 0.80,
   interleavedConcave: 0.00,
   interleavedProfileMode: 0,
   interleavedShadingMode: 1,

@@ -129,6 +129,7 @@ export function drawRoundedRect(ctx, x, y, w, h, radius) {
 
 /** Draw regular polygon on 2D context */
 export function drawPolygon(ctx, cx, cy, radius, sides, rotation = 0) {
+  ctx.beginPath();
   if (sides < 3) {
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     return;
@@ -145,6 +146,7 @@ export function drawPolygon(ctx, cx, cy, radius, sides, rotation = 0) {
 
 /** Draw star shape on 2D context */
 export function drawStar(ctx, cx, cy, outerRadius, points = 5, innerRatio = 0.5, rotation = 0) {
+  ctx.beginPath();
   const step = Math.PI / points;
   const startAngle = rotation - Math.PI / 2;
   const innerRadius = outerRadius * innerRatio;
@@ -159,7 +161,7 @@ export function drawStar(ctx, cx, cy, outerRadius, points = 5, innerRatio = 0.5,
 
 /** Draw diamond (rhombus) */
 export function drawDiamond(ctx, cx, cy, radius, rotation = 0) {
-  drawPolygon(ctx, cx, cy, radius, 4, rotation + Math.PI / 4);
+  drawPolygon(ctx, cx, cy, radius, 4, rotation);
 }
 
 /** Draw cross / plus */

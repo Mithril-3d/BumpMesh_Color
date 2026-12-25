@@ -258,7 +258,7 @@ export function computeLouverDisplacement(
   // Mode 0: Step (discrete 0 / 1)
   if (shadingMode === 0) {
     const isMatch = (activeTool === targetToolId);
-    if ((profileMode !== 2 && profileMode !== 3 && profileMode !== 4 && profileMode !== 5) || !isMatch) {
+    if ((profileMode !== 1 && profileMode !== 2 && profileMode !== 3 && profileMode !== 4 && profileMode !== 5) || !isMatch) {
       return isMatch ? convexAmp : -concaveAmp;
     }
     if ((profileMode === 2 || profileMode === 3 || profileMode === 4 || profileMode === 5) && weaveOptions) {

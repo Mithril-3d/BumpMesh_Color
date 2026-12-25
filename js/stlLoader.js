@@ -18,27 +18,17 @@ const objLoader = new OBJLoader();
  * Returns { geometry, bounds } where bounds = { min, max, center, size } (THREE.Vector3).
  * The geometry is translated so its bounding-box centre is at the world origin.
  */
-export function loadSTLFile(file) {
+export async function loadSTLFile(file) {
   if (file.size > MAX_FILE_SIZE) {
-    return Promise.reject(new Error(
+    throw new Error(
       'File too large (' + Math.round(file.size / 1024 / 1024) + ' MB). Maximum supported: ' + (MAX_FILE_SIZE / 1024 / 1024) + ' MB.'
-    ));
+    );
   }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const geometry = stlLoader.parse(e.target.result);
-        const { nanCount, degenerateCount, originOffset } = setupGeometry(geometry);
-        const bounds = computeBounds(geometry);
-        resolve({ geometry, bounds, nanCount, degenerateCount, originOffset });
-      } catch (err) {
-        reject(err);
-      }
-    };
-    reader.onerror = () => reject(new Error('Could not read file'));
-    reader.readAsArrayBuffer(file);
-  });
+  const buffer = await file.arrayBuffer();
+  const geometry = stlLoader.parse(buffer);
+  const { nanCount, degenerateCount, originOffset } = setupGeometry(geometry);
+  const bounds = computeBounds(geometry);
+  return { geometry, bounds, nanCount, degenerateCount, originOffset };
 }
 
 /**
@@ -339,31 +329,137 @@ export function loadOBJFile(file) {
  * extension (p:path on <component> elements).
  * Returns { geometry, bounds }.
  */
-export function load3MFFile(file) {
+export async function load3MFFile(file) {
   if (file.size > MAX_FILE_SIZE) {
-    return Promise.reject(new Error(
+    throw new Error(
       'File too large (' + Math.round(file.size / 1024 / 1024) + ' MB). Maximum supported: ' + (MAX_FILE_SIZE / 1024 / 1024) + ' MB.'
-    ));
+    );
   }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const geometry = parse3MF(new Uint8Array(e.target.result));
-        const { nanCount, degenerateCount, originOffset } = setupGeometry(geometry);
-        const bounds = computeBounds(geometry);
-        resolve({ geometry, bounds, nanCount, degenerateCount, originOffset });
-      } catch (err) {
-        reject(err);
-      }
-    };
-    reader.onerror = () => reject(new Error('Could not read file'));
-    reader.readAsArrayBuffer(file);
-  });
+  const buffer = await file.arrayBuffer();
+  const geometry = parse3MF(new Uint8Array(buffer));
+  const { nanCount, degenerateCount, originOffset } = setupGeometry(geometry);
+  const bounds = computeBounds(geometry);
+  return { geometry, bounds, nanCount, degenerateCount, originOffset };
 }
 
 const MAX_3MF_TRIANGLES = 10_000_000;
 const MAX_3MF_DEPTH     = 32;
+
+// Fast direct text scanner for <vertices> and <triangles> inside a 3MF <mesh> block.
+// Avoids allocating hundreds of thousands of XML DOM nodes via DOMParser (5-15x faster).
+function _fastParse3MFMeshBlock(meshXml) {
+  const vStart = meshXml.indexOf('<vertices');
+  const vEnd   = vStart >= 0 ? meshXml.indexOf('</vertices>', vStart) : -1;
+  const tStart = meshXml.indexOf('<triangles');
+  const tEnd   = tStart >= 0 ? meshXml.indexOf('</triangles>', tStart) : -1;
+  if (vStart < 0 || vEnd < 0 || tStart < 0 || tEnd < 0) return null;
+
+  const vBlock = meshXml.slice(vStart, vEnd);
+  const tBlock = meshXml.slice(tStart, tEnd);
+
+  // Growable typed arrays for vertices (x, y, z)
+  let vCap = Math.max(1024, (vBlock.length / 40) | 0) * 3;
+  let verts = new Float32Array(vCap);
+  let vLen = 0;
+
+  // Fast path: standard attribute order x="..." y="..." z="..."
+  const vReFast = /<vertex\s+x="([^"]+)"\s+y="([^"]+)"\s+z="([^"]+)"/g;
+  let m;
+  let usedFast = false;
+  while ((m = vReFast.exec(vBlock)) !== null) {
+    usedFast = true;
+    if (vLen + 3 > vCap) {
+      vCap *= 2;
+      const next = new Float32Array(vCap);
+      next.set(verts);
+      verts = next;
+    }
+    verts[vLen++] = parseFloat(m[1]);
+    verts[vLen++] = parseFloat(m[2]);
+    verts[vLen++] = parseFloat(m[3]);
+  }
+  if (!usedFast) {
+    // General attribute order / single-quote fallback
+    const vTagRe = /<vertex\b([^>]*?)\/?>/g;
+    const attrX = /\bx=["']([^"']+)["']/;
+    const attrY = /\by=["']([^"']+)["']/;
+    const attrZ = /\bz=["']([^"']+)["']/;
+    while ((m = vTagRe.exec(vBlock)) !== null) {
+      const attrs = m[1];
+      const mx = attrX.exec(attrs), my = attrY.exec(attrs), mz = attrZ.exec(attrs);
+      if (!mx || !my || !mz) return null;
+      if (vLen + 3 > vCap) {
+        vCap *= 2;
+        const next = new Float32Array(vCap);
+        next.set(verts);
+        verts = next;
+      }
+      verts[vLen++] = parseFloat(mx[1]);
+      verts[vLen++] = parseFloat(my[1]);
+      verts[vLen++] = parseFloat(mz[1]);
+    }
+  }
+  const vertCount = vLen / 3;
+  if (vertCount === 0) return null;
+
+  // Growable typed arrays for triangles (v1, v2, v3)
+  let tCap = Math.max(1024, (tBlock.length / 36) | 0) * 3;
+  let tris = new Uint32Array(tCap);
+  let tLen = 0;
+
+  const tReFast = /<triangle\s+v1="([0-9]+)"\s+v2="([0-9]+)"\s+v3="([0-9]+)"/g;
+  let usedTriFast = false;
+  while ((m = tReFast.exec(tBlock)) !== null) {
+    usedTriFast = true;
+    const i1 = Number(m[1]), i2 = Number(m[2]), i3 = Number(m[3]);
+    if (i1 >= vertCount || i2 >= vertCount || i3 >= vertCount) {
+      throw new Error('Invalid triangle index in 3MF file');
+    }
+    if (tLen + 3 > tCap) {
+      tCap *= 2;
+      const next = new Uint32Array(tCap);
+      next.set(tris);
+      tris = next;
+    }
+    tris[tLen++] = i1;
+    tris[tLen++] = i2;
+    tris[tLen++] = i3;
+  }
+  if (!usedTriFast) {
+    const tTagRe = /<triangle\b([^>]*?)\/?>/g;
+    const a1 = /\bv1=["']([^"']+)["']/;
+    const a2 = /\bv2=["']([^"']+)["']/;
+    const a3 = /\bv3=["']([^"']+)["']/;
+    while ((m = tTagRe.exec(tBlock)) !== null) {
+      const attrs = m[1];
+      const m1 = a1.exec(attrs), m2 = a2.exec(attrs), m3 = a3.exec(attrs);
+      if (!m1 || !m2 || !m3) return null;
+      const r1 = m1[1].trim(), r2 = m2[1].trim(), r3 = m3[1].trim();
+      if (!/^[0-9]+$/.test(r1) || !/^[0-9]+$/.test(r2) || !/^[0-9]+$/.test(r3)) {
+        throw new Error('Invalid triangle index in 3MF file');
+      }
+      const i1 = Number(r1), i2 = Number(r2), i3 = Number(r3);
+      if (i1 >= vertCount || i2 >= vertCount || i3 >= vertCount) {
+        throw new Error('Invalid triangle index in 3MF file');
+      }
+      if (tLen + 3 > tCap) {
+        tCap *= 2;
+        const next = new Uint32Array(tCap);
+        next.set(tris);
+        tris = next;
+      }
+      tris[tLen++] = i1;
+      tris[tLen++] = i2;
+      tris[tLen++] = i3;
+    }
+  }
+  if (tLen === 0) return null;
+
+  return {
+    vertices: verts.subarray(0, vLen),
+    triangles: tris.subarray(0, tLen),
+  };
+}
 
 // ── Custom 3MF parser ────────────────────────────────────────────────────────
 
@@ -371,13 +467,33 @@ export function parse3MF(data) {
   const files = unzipSync(data);
   const decoder = new TextDecoder();
   const parser  = new DOMParser();
+  const textCache = new Map();
+  const xmlCache  = new Map();
 
-  // Helper: read a file from the zip (keys may have or lack leading slash)
-  function readXML(path) {
+  function readText(path) {
     const clean = path.replace(/^\//, '');
+    if (textCache.has(clean)) return textCache.get(clean);
     const bytes = files[clean] || files['/' + clean];
-    if (!bytes) return null;
-    return parser.parseFromString(decoder.decode(bytes), 'application/xml');
+    if (!bytes) { textCache.set(clean, null); return null; }
+    const txt = decoder.decode(bytes);
+    textCache.set(clean, txt);
+    return txt;
+  }
+
+  // Helper: read a file from the zip (cached; strips heavy <mesh> bodies when
+  // stripMesh=true so DOMParser only builds lightweight structure nodes).
+  function readXML(path, stripMesh = false) {
+    const clean = path.replace(/^\//, '');
+    const cacheKey = stripMesh ? (clean + '::struct') : clean;
+    if (xmlCache.has(cacheKey)) return xmlCache.get(cacheKey);
+    let txt = readText(clean);
+    if (!txt) { xmlCache.set(cacheKey, null); return null; }
+    if (stripMesh) {
+      txt = txt.replace(/<mesh\b[^>]*>[\s\S]*?<\/mesh>/g, '<mesh/>');
+    }
+    const doc = parser.parseFromString(txt, 'application/xml');
+    xmlCache.set(cacheKey, doc);
+    return doc;
   }
 
   // Namespace-aware element queries
@@ -466,7 +582,45 @@ export function parse3MF(data) {
   const modelPaths = Object.keys(files).filter(f => f.endsWith('.model'));
 
   for (const path of modelPaths) {
-    const doc = readXML(path);
+    const normPath = path.replace(/^\//, '').replace(/\\/g, '/');
+    const rawText = readText(path);
+    if (!rawText) continue;
+
+    // Fast path: scan <object ...> blocks directly in text so huge <mesh> blocks
+    // never touch DOMParser. Fall back to full DOMParser if any mesh block uses
+    // unusual XML syntax (e.g. namespace prefixes on <vertex>/<triangle>).
+    let fastOk = true;
+    const objRe = /<object\b([^>]*)>([\s\S]*?)<\/object>/g;
+    let om;
+    const parsedFast = [];
+    while ((om = objRe.exec(rawText)) !== null) {
+      const attrs = om[1];
+      const body  = om[2];
+      const idMatch   = /\bid=["']([^"']+)["']/.exec(attrs);
+      const typeMatch = /\btype=["']([^"']+)["']/.exec(attrs);
+      const id = idMatch ? idMatch[1] : null;
+      const objType = (typeMatch ? typeMatch[1] : 'model').toLowerCase();
+      if (!id || objType === 'support' || objType === 'other') continue;
+
+      const meshStart = body.indexOf('<mesh');
+      if (meshStart < 0) continue; // component-only object
+      const meshEnd = body.indexOf('</mesh>', meshStart);
+      if (meshEnd < 0) { fastOk = false; break; }
+
+      const meshData = _fastParse3MFMeshBlock(body.slice(meshStart, meshEnd + 7));
+      if (!meshData) { fastOk = false; break; }
+      parsedFast.push({ id, vertices: meshData.vertices, triangles: meshData.triangles });
+    }
+
+    if (fastOk && parsedFast.length > 0) {
+      for (const item of parsedFast) {
+        objectMap.set(normPath + '#' + item.id, item);
+      }
+      continue;
+    }
+
+    // Fallback: full DOMParser for non-standard XML
+    const doc = readXML(path, false);
     if (!doc) continue;
     const objects = doc.getElementsByTagNameNS(NS_CORE, 'object');
     for (const obj of objects) {
@@ -484,8 +638,6 @@ export function parse3MF(data) {
         vertices[i * 3 + 1] = parseFloat(vertEls[i].getAttribute('y'));
         vertices[i * 3 + 2] = parseFloat(vertEls[i].getAttribute('z'));
       }
-      // Validate raw attrs before storing — Uint32Array coerces on write
-      // (NaN→0, negatives wrap), so post-hoc checks can't catch bad input.
       const vertCount  = vertEls.length;
       const triangles  = new Uint32Array(triEls.length * 3);
       for (let i = 0; i < triEls.length; i++) {
@@ -499,8 +651,6 @@ export function parse3MF(data) {
         }
       }
 
-      // Normalise path for lookup (strip leading slash, use forward slashes)
-      const normPath = path.replace(/^\//, '').replace(/\\/g, '/');
       objectMap.set(normPath + '#' + id, { vertices, triangles, id });
     }
   }
@@ -511,7 +661,7 @@ export function parse3MF(data) {
   // Then recursively expand components to get final (meshRef, worldTransform) list.
   const rootPath = modelPaths.find(p => /^3D\/3dmodel\.model$/i.test(p.replace(/^\//, '')))
                 || modelPaths[0];
-  const rootDoc  = readXML(rootPath);
+  const rootDoc  = readXML(rootPath, true);
 
   // Read the model unit and build a uniform scale matrix that converts the
   // file's coordinates to millimeters. Pre-multiplying this into each build
@@ -559,7 +709,7 @@ export function parse3MF(data) {
 
     // Also check for components (the object may have both mesh + components,
     // or only components referencing other objects)
-    const doc = readXML(filePath);
+    const doc = readXML(filePath, true);
     if (!doc) { visiting.delete(key); return; }
     const objects = doc.getElementsByTagNameNS(NS_CORE, 'object');
     for (const obj of objects) {
@@ -743,7 +893,20 @@ export function mergeGroupGeometries(group) {
       mergedUV.set(g.attributes.uv.array, offset * 2);
     }
     if (hasColors && mergedCol && g.attributes.color) {
-      mergedCol.set(g.attributes.color.array, offset * 3);
+      const colAttr = g.attributes.color;
+      const colArr = colAttr.array;
+      const itemSize = colAttr.itemSize || 3;
+      if (itemSize === 3) {
+        mergedCol.set(colArr, offset * 3);
+      } else {
+        for (let v = 0; v < count; v++) {
+          const src = v * itemSize;
+          const dst = (offset + v) * 3;
+          mergedCol[dst]     = colArr[src];
+          mergedCol[dst + 1] = colArr[src + 1];
+          mergedCol[dst + 2] = colArr[src + 2];
+        }
+      }
     }
     offset += count;
     g.dispose();

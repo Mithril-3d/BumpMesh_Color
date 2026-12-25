@@ -22,7 +22,7 @@
   <meta name="twitter:description" content="Add displacement textures and multi-color tool assignments to 3D models directly in your browser. Preview, mask, and export printable meshes locally." />
 
   <link rel="icon" type="image/png" href="logo.png" />
-  <link rel="stylesheet" href="style.css?v=20261206_01" />
+  <link rel="stylesheet" href="style.css?v=20261225_01" />
   <script>
     // Apply saved theme before first paint to avoid flash
     (function() {
@@ -52,7 +52,7 @@
       <div class="logo-text">
         <div class="logo-title">
           <span>BumpMesh_Color</span>
-          <span id="app-version" class="app-version">v2.3.0</span>
+          <span id="app-version" class="app-version">v2.4.0</span>
         </div>
         <div class="logo-subtitle">
           by <a href="https://x.com/Mithril_MEX" target="_blank" rel="noopener noreferrer">@Mithril_MEX</a>
@@ -129,6 +129,80 @@
           <input type="file" id="stl-file-input" accept=".stl,.obj,.3mf,.step,.stp,.zip" hidden />
         </div>
         <canvas id="viewport" role="img" aria-label="3D model preview"></canvas>
+        <div id="vp-quick-tools" class="vp-quick-tools" role="toolbar" aria-label="Viewport quick tools">
+          <div class="vp-quick-btn-row">
+            <button type="button" id="vp-rotate-btn" class="vp-quick-btn" data-i18n-title="ui.rotateTitle" title="Rotate model (gizmo & ±90°)" aria-label="Rotate">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M4 12a8 8 0 0 1 14.5-4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M20 12a8 8 0 0 1-14.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M18.5 3v4.5H14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 21v-4.5H10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button type="button" id="vp-scale-btn" class="vp-quick-btn" data-i18n-title="ui.modelScaleTitle" title="Scale model (X / Y / Z %)" aria-label="Scale">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="13" width="8" height="8" rx="1.5"/><path d="M14 4h6v6"/><path d="M20 4l-7 7"/></svg>
+            </button>
+            <button type="button" id="vp-place-face-btn" class="vp-quick-btn" data-i18n-title="ui.placeOnFaceTitle" title="Place on Face" aria-label="Place on Face">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 3v11m0 0l-4-4m4 4l4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 19h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            </button>
+            <button type="button" id="vp-fit-camera-btn" class="vp-quick-btn" data-i18n-title="ui.fitCamera" title="Fit Camera to Model" aria-label="Fit Camera">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+            </button>
+          </div>
+          <div id="vp-scale-popover" class="vp-scale-popover hidden">
+            <div class="vp-scale-header">
+              <span class="vp-scale-title">Scale (%)</span>
+              <div class="vp-scale-header-actions">
+                <button type="button" id="vp-scale-lock-btn" class="vp-pop-icon-btn active" title="Uniform scaling (lock X/Y/Z)" aria-label="Uniform scaling">🔒</button>
+                <button type="button" id="vp-scale-reset-btn" class="vp-pop-btn" title="Reset Scale to 100%">100%</button>
+              </div>
+            </div>
+            <div class="vp-scale-presets">
+              <button type="button" class="vp-scale-preset-btn" data-scale="50">50%</button>
+              <button type="button" class="vp-scale-preset-btn" data-scale="75">75%</button>
+              <button type="button" class="vp-scale-preset-btn" data-scale="100">100%</button>
+              <button type="button" class="vp-scale-preset-btn" data-scale="150">150%</button>
+              <button type="button" class="vp-scale-preset-btn" data-scale="200">200%</button>
+            </div>
+            <div class="vp-scale-axis-row">
+              <span class="vp-axis-tag vp-axis-x">X</span>
+              <button type="button" class="vp-scale-step-btn" data-axis="x" data-delta="-5">−</button>
+              <input type="range" id="vp-scale-slider-x" class="vp-scale-slider" min="10" max="300" step="1" value="100" />
+              <button type="button" class="vp-scale-step-btn" data-axis="x" data-delta="5">+</button>
+              <span id="vp-scale-val-x" class="vp-scale-val">100%</span>
+            </div>
+            <div class="vp-scale-axis-row">
+              <span class="vp-axis-tag vp-axis-y">Y</span>
+              <button type="button" class="vp-scale-step-btn" data-axis="y" data-delta="-5">−</button>
+              <input type="range" id="vp-scale-slider-y" class="vp-scale-slider" min="10" max="300" step="1" value="100" />
+              <button type="button" class="vp-scale-step-btn" data-axis="y" data-delta="5">+</button>
+              <span id="vp-scale-val-y" class="vp-scale-val">100%</span>
+            </div>
+            <div class="vp-scale-axis-row">
+              <span class="vp-axis-tag vp-axis-z">Z</span>
+              <button type="button" class="vp-scale-step-btn" data-axis="z" data-delta="-5">−</button>
+              <input type="range" id="vp-scale-slider-z" class="vp-scale-slider" min="10" max="300" step="1" value="100" />
+              <button type="button" class="vp-scale-step-btn" data-axis="z" data-delta="5">+</button>
+              <span id="vp-scale-val-z" class="vp-scale-val">100%</span>
+            </div>
+          </div>
+          <div id="vp-rotate-popover" class="vp-rotate-popover hidden">
+            <div class="vp-rotate-axis-row">
+              <span class="vp-axis-tag vp-axis-x">X</span>
+              <button type="button" class="rotate-quick-btn" data-axis="x" data-deg="-90">-90°</button>
+              <button type="button" class="rotate-quick-btn" data-axis="x" data-deg="90">+90°</button>
+            </div>
+            <div class="vp-rotate-axis-row">
+              <span class="vp-axis-tag vp-axis-y">Y</span>
+              <button type="button" class="rotate-quick-btn" data-axis="y" data-deg="-90">-90°</button>
+              <button type="button" class="rotate-quick-btn" data-axis="y" data-deg="90">+90°</button>
+            </div>
+            <div class="vp-rotate-axis-row">
+              <span class="vp-axis-tag vp-axis-z">Z</span>
+              <button type="button" class="rotate-quick-btn" data-axis="z" data-deg="-90">-90°</button>
+              <button type="button" class="rotate-quick-btn" data-axis="z" data-deg="90">+90°</button>
+            </div>
+            <div class="vp-rotate-actions">
+              <button type="button" id="vp-rotate-reset-btn" class="vp-pop-btn" data-i18n="ui.rotateReset">Reset</button>
+              <button type="button" id="vp-rotate-done-btn" class="vp-pop-btn vp-pop-primary" data-i18n="ui.rotateApply">Apply</button>
+            </div>
+          </div>
+        </div>
         <div id="brush-cursor"></div>
         <div id="mesh-diagnostics" class="mesh-diagnostics hidden">
           <button id="mesh-diag-dismiss" class="mesh-diag-dismiss" aria-label="Dismiss">&times;</button>
@@ -204,6 +278,13 @@
           <span data-i18n="ui.perspective">Perspective View</span>
         </label>
 
+        <div id="mask-floating-bar" class="mask-floating-bar hidden" role="toolbar" aria-label="Mask paint controls">
+          <span id="mask-floating-label" class="mask-floating-label">Mask Paint</span>
+          <button type="button" id="mask-floating-erase-btn" class="mask-floating-btn" title="Toggle Paint / Eraser mode">Paint</button>
+          <button type="button" id="mask-floating-undo-btn" class="mask-floating-btn" title="Undo">Undo</button>
+          <button type="button" id="mask-floating-done-btn" class="mask-floating-btn mask-floating-done" title="Exit mask tool (Esc)">Done</button>
+        </div>
+
         <div class="viewport-controls-hint" data-i18n="ui.controlsHint">Left drag: orbit &nbsp;·&nbsp; Right drag: pan &nbsp;·&nbsp; Scroll: zoom</div>
       </div>
     </section>
@@ -219,10 +300,19 @@
     </button>
 
     <aside id="settings-panel">
+      <nav id="sidebar-jump-bar" class="sidebar-jump-bar" aria-label="Section quick jump">
+        <button type="button" class="jump-bar-btn" data-jump="section-model">Model</button>
+        <button type="button" class="jump-bar-btn" data-jump="section-texture">Tex</button>
+        <button type="button" class="jump-bar-btn" data-jump="color-multitool-section">Color</button>
+        <button type="button" class="jump-bar-btn" data-jump="section-projection">Map</button>
+        <button type="button" class="jump-bar-btn" data-jump="section-displacement">Disp</button>
+        <button type="button" class="jump-bar-btn" data-jump="section-masking">Mask</button>
+        <button type="button" class="jump-bar-btn" data-jump="section-export">Export</button>
+      </nav>
       <div class="settings-scroll-content">
 
         <!-- Model Load & Presets -->
-      <section class="panel-section">
+      <section class="panel-section" id="section-model">
         <div class="model-presets-row">
           <div class="model-presets-header">
             <span class="model-presets-label" id="model-presets-title" data-i18n="ui.presetModels" title="Double click for secret Auto-fit Mode">Preset Models</span>
@@ -334,12 +424,20 @@
             <button id="rotate-apply-btn" class="rotate-apply-btn" data-i18n="ui.rotateApply">Apply</button>
             <button id="rotate-reset-btn" class="rotate-reset-btn" data-i18n="ui.rotateReset">Reset</button>
           </div>
+          <div class="rotate-quick-row">
+            <button type="button" class="rotate-quick-btn" data-axis="x" data-deg="-90">X -90°</button>
+            <button type="button" class="rotate-quick-btn" data-axis="x" data-deg="90">X +90°</button>
+            <button type="button" class="rotate-quick-btn" data-axis="y" data-deg="-90">Y -90°</button>
+            <button type="button" class="rotate-quick-btn" data-axis="y" data-deg="90">Y +90°</button>
+            <button type="button" class="rotate-quick-btn" data-axis="z" data-deg="-90">Z -90°</button>
+            <button type="button" class="rotate-quick-btn" data-axis="z" data-deg="90">Z +90°</button>
+          </div>
         </div>
         <p style="margin:.4em 0 0;font-size:.75rem;opacity:.55;text-align:center;" data-i18n="ui.localProcessingNote">All processing runs locally in your browser — no data is uploaded.</p>
       </section>
 
       <!-- Displacement Map -->
-      <section class="panel-section">
+      <section class="panel-section" id="section-texture">
         <div class="model-presets-header" style="margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;">
           <h2 id="displacement-map-title" data-i18n="sections.displacementMap" style="margin:0;cursor:pointer;" title="Double click for secret Pattern Generator">Displacement Map</h2>
           <div style="display:flex;align-items:center;gap:4px;">
@@ -444,6 +542,7 @@
             <label class="checkbox-label" for="color-flat-top-toggle" data-i18n-title="color.flatTopTitle" title="上向き水平面（天井）へのテクスチャ適用と段差を無効化し、滑らかな天面インフィルで印刷します。">
               <input type="checkbox" id="color-flat-top-toggle" checked />
               <span data-i18n="color.flatTop">天井面フラット化 (推奨)</span>
+              <button type="button" id="color-flat-top-angle-badge" class="inline-angle-badge" title="Masking の角度設定へ移動">20°</button>
             </label>
           </div>
 
@@ -732,7 +831,7 @@
       </section>
 
       <!-- Projection -->
-      <section class="panel-section">
+      <section class="panel-section" id="section-projection">
         <h2 data-i18n="sections.projection">Projection</h2>
         <div class="form-row">
           <label for="mapping-mode" data-i18n="labels.mode">Mode</label>
@@ -804,7 +903,7 @@
       </section>
 
       <!-- Displacement -->
-      <section class="panel-section">
+      <section class="panel-section" id="section-displacement">
         <h2 data-i18n="sections.displacement">Displacement</h2>
         <div class="form-row slider-row">
           <label for="amplitude" data-i18n="labels.textureHeight">Texture height (mm)</label>
@@ -840,7 +939,7 @@
       </section>
 
       <!-- Transform -->
-      <section class="panel-section">
+      <section class="panel-section" id="section-transform">
         <h2 data-i18n="sections.transform">Transform</h2>
         <p class="advanced-blurb" data-i18n="labels.scaleManualHint">Type a value in the box for smaller or larger sizes</p>
 
@@ -883,7 +982,7 @@
       </section>
 
       <!-- Masking -->
-      <section class="panel-section">
+      <section class="panel-section" id="section-masking">
         <h2 data-i18n="sections.masking">Masking</h2>
 
         <!-- By Angle -->
@@ -1106,7 +1205,7 @@
       </section>
 
       <!-- Export -->
-      <section class="panel-section">
+      <section class="panel-section" id="section-export">
         <h2 data-i18n="sections.export" data-i18n-title="tooltips.export" title="Smaller edge length = finer displacement detail. Output is then decimated to the triangle limit.">Export ⓘ</h2>
         <button id="smart-res-btn" class="smart-res-btn" disabled
                 data-i18n="labels.smartRes"
@@ -1153,6 +1252,10 @@
 
       <!-- Sticky Export Footer -->
       <div class="export-sticky-footer">
+        <div class="export-footer-res-bar">
+          <span id="footer-res-summary" class="footer-res-summary">1.00mm · 0.75M</span>
+          <button type="button" id="footer-smart-res-btn" class="footer-smart-res-btn" disabled title="Suggest resolution and triangle limit">⚡ Auto Res</button>
+        </div>
         <div id="export-progress" class="export-progress hidden">
           <div class="export-progress-track">
             <div id="export-progress-bar" class="export-progress-bar"></div>
@@ -1160,9 +1263,14 @@
           </div>
           <span id="export-progress-label" data-i18n="progress.processing">Processing…</span>
         </div>
-        <div class="export-buttons">
-          <button id="export-btn" class="export-btn" disabled data-i18n="ui.exportStl" data-i18n-title="tooltips.exportStl" title="Widely compatible with all slicers">Export STL</button>
-          <button id="export-3mf-btn" class="export-btn" disabled data-i18n="ui.export3mf" data-i18n-title="tooltips.export3mf" title="Smaller file size — may not be accepted by all slicers">Export 3MF</button>
+        <div class="export-buttons export-buttons--two">
+          <div class="export-single-wrap">
+            <button type="button" id="export-single-trigger" class="export-btn" disabled aria-haspopup="menu" aria-expanded="false" data-i18n="ui.exportSingleTool" title="Export single-tool mesh (STL or 3MF)">1-Tool Export (STL/3MF) ▾</button>
+            <div id="export-single-menu" class="export-single-menu hidden" role="menu">
+              <button id="export-btn" class="export-menu-item" role="menuitem" disabled data-i18n="ui.exportStl" data-i18n-title="tooltips.exportStl" title="Widely compatible with all slicers">Export STL</button>
+              <button id="export-3mf-btn" class="export-menu-item" role="menuitem" disabled data-i18n="ui.export3mf" data-i18n-title="tooltips.export3mf" title="Smaller file size — may not be accepted by all slicers">Export 3MF</button>
+            </div>
+          </div>
           <button id="export-multicolor-3mf-btn" class="export-btn export-btn-primary" disabled data-i18n="color.exportBtn" data-i18n-title="color.exportBtnTitle" title="PrusaSlicer, OrcaSlicer, Bambu Studio 完全互換のマルチツール 3MF をエクスポート">Export Multi-Tool 3MF</button>
         </div>
       </div>
@@ -1837,6 +1945,6 @@
     </div>
   </aside>
 
-  <script type="module" src="js/main.js?v=20261213_04"></script>
+  <script type="module" src="js/main.js?v=20261225_01"></script>
 </body>
 </html>

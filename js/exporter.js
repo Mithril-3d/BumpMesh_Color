@@ -3,8 +3,92 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { zipSync, strToU8 } from 'fflate';
+import { zipSync, strToU8 } from './fflateCompat.js';
 import { QuantizedPointMap, TolerantPointMap } from './meshIndex.js';
+
+// Array-chunked UTF-8 byte writer: avoids O(N) string concatenation spikes.
+function createByteWriter(flushItems = 8192) {
+  const enc = new TextEncoder();
+  const byteChunks = [];
+  let totalBytes = 0;
+  let pending = [];
+  function flush() {
+    if (pending.length === 0) return;
+    const b = enc.encode(pending.join(''));
+    byteChunks.push(b);
+    totalBytes += b.length;
+    pending = [];
+  }
+  function emit(s) {
+    pending.push(s);
+    if (pending.length >= flushItems) flush();
+  }
+  function toBytes() {
+    flush();
+    const out = new Uint8Array(totalBytes);
+    let off = 0;
+    for (const b of byteChunks) { out.set(b, off); off += b.length; }
+    return out;
+  }
+  return { emit, toBytes };
+}
+
+// Reusable 3MF packaging worker (falls back to inline build on init failure).
+let _3mfWorker = null;
+let _3mfWorkerFailed = false;
+function _ensure3mfWorker() {
+  if (_3mfWorkerFailed || typeof Worker === 'undefined') return Promise.resolve(null);
+  if (_3mfWorker) return Promise.resolve(_3mfWorker);
+  return new Promise((resolve) => {
+    let w;
+    try {
+      w = new Worker(new URL('./export3mfWorker.js', import.meta.url), { type: 'module' });
+    } catch {
+      _3mfWorkerFailed = true;
+      resolve(null);
+      return;
+    }
+    const fail = () => {
+      _3mfWorkerFailed = true;
+      try { w.terminate(); } catch {}
+      resolve(null);
+    };
+    const timer = setTimeout(fail, 10000);
+    w.onmessage = (e) => {
+      if (e.data && e.data.type === 'ready') {
+        clearTimeout(timer);
+        w.onmessage = null;
+        w.onerror = null;
+        _3mfWorker = w;
+        resolve(w);
+      }
+    };
+    w.onerror = () => { clearTimeout(timer); fail(); };
+  });
+}
+
+async function _run3mfInWorker(payload, onProgress) {
+  const w = await _ensure3mfWorker();
+  if (!w) return null;
+  return new Promise((resolve, reject) => {
+    const cleanup = () => { w.onmessage = null; w.onerror = null; w.onmessageerror = null; };
+    const kill = () => { cleanup(); try { w.terminate(); } catch {} _3mfWorker = null; };
+    w.onmessage = (e) => {
+      const m = e.data;
+      if (m.type === 'progress') { if (onProgress) onProgress(m.p, m.label); }
+      else if (m.type === 'done') { cleanup(); resolve(m.bytes); }
+      else if (m.type === 'error') { cleanup(); reject(new Error(m.message)); }
+    };
+    w.onerror = (e) => { kill(); reject(new Error((e && e.message) || '3MF worker crashed')); };
+    w.onmessageerror = () => { kill(); reject(new Error('3MF worker message error')); };
+    try {
+      w.postMessage({ cmd: 'build', ...payload });
+    } catch (err) {
+      cleanup();
+      reject(err);
+    }
+  });
+}
 
 /**
  * Trigger a browser download for a binary buffer.
@@ -141,8 +225,7 @@ export function exportSTL(geometry, filename = 'textured.stl') {
  * @param {THREE.BufferGeometry} geometry  – non-indexed with position attribute
  * @param {string} [filename]
  */
-export async function export3MF(geometry, filename = 'textured.3mf', thumbnailDataUrl = null, onProgress = null) {
-  const posArr = geometry.attributes.position.array;
+export async function build3MFBytes(posArr, thumbnailDataUrl = null, onProgress = null) {
   const triCount = (posArr.length / 9) | 0;
 
   if (onProgress) onProgress(0.82, 'progress.weldingMesh');
@@ -168,23 +251,7 @@ export async function export3MF(geometry, filename = 'textured.3mf', thumbnailDa
 
   // ── Build 3dmodel.model XML as Uint8Array chunks ─────────────────────────
   const thumbBytes = decodeThumbnail(thumbnailDataUrl);
-  const enc = new TextEncoder();
-  const byteChunks = [];
-  let totalBytes = 0;
-  let pending = '';
-  const FLUSH_THRESHOLD = 1 << 20; // 1 MiB
-
-  function flush() {
-    if (!pending) return;
-    const b = enc.encode(pending);
-    byteChunks.push(b);
-    totalBytes += b.length;
-    pending = '';
-  }
-  function emit(s) {
-    pending += s;
-    if (pending.length >= FLUSH_THRESHOLD) flush();
-  }
+  const { emit, toBytes } = createByteWriter();
 
   emit(
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
@@ -214,6 +281,7 @@ export async function export3MF(geometry, filename = 'textured.3mf', thumbnailDa
 
   // Triangles: drop degenerate faces (indices collapsed by dedup)
   const seenFaces = new Set();
+  const canBitPack = vertCount < 2000000;
   for (let i = 0; i < triCount; i++) {
     const v1 = triIdx[i * 3];
     const v2 = triIdx[i * 3 + 1];
@@ -224,7 +292,9 @@ export async function export3MF(geometry, filename = 'textured.3mf', thumbnailDa
     let a = v1, b = v2, c = v3;
     if (b < a && b < c) { const t = a; a = b; b = c; c = t; }
     else if (c < a && c < b) { const t = c; c = b; b = a; a = t; }
-    const faceKey = `${a},${b},${c}`;
+    const faceKey = canBitPack
+      ? ((BigInt(a) << 42n) | (BigInt(b) << 21n) | BigInt(c))
+      : `${a},${b},${c}`;
     if (seenFaces.has(faceKey)) continue;
     seenFaces.add(faceKey);
 
@@ -261,13 +331,7 @@ export async function export3MF(geometry, filename = 'textured.3mf', thumbnailDa
     `<build>\n<item objectid="1" transform="1 0 0 0 1 0 0 0 1 ${fmt(tx)} ${fmt(ty)} ${fmt(tz)}"/>\n</build>\n` +
     '</model>\n'
   );
-  flush();
-
-  const modelBytes = new Uint8Array(totalBytes);
-  {
-    let off = 0;
-    for (const b of byteChunks) { modelBytes.set(b, off); off += b.length; }
-  }
+  const modelBytes = toBytes();
 
   // ── Static package files ─────────────────────────────────────────────────
   let contentTypesXml =
@@ -290,15 +354,17 @@ export async function export3MF(geometry, filename = 'textured.3mf', thumbnailDa
       '<Relationship Target="/Metadata/plate_1.png" Id="rel-3" Type="http://schemas.bambulab.com/package/2021/cover-thumbnail-middle"/>\n' +
       '<Relationship Target="/Metadata/plate_1_small.png" Id="rel-4" Type="http://schemas.bambulab.com/package/2021/cover-thumbnail-small"/>\n';
   }
-  // ── Zip and download ─────────────────────────────────────────────────────
+  relsXml += '</Relationships>\n';
+  // ── Zip (PNG thumbnails stored uncompressed: already PNG-compressed) ─────
   const zipFiles = {
     '[Content_Types].xml': strToU8(contentTypesXml),
   };
   if (thumbBytes) {
-    zipFiles['Metadata/thumbnail.png']       = thumbBytes;
-    zipFiles['Metadata/thumbnail_small.png'] = thumbBytes;
-    zipFiles['Metadata/plate_1.png']         = thumbBytes;
-    zipFiles['Metadata/plate_1_small.png']   = thumbBytes;
+    const pngStored = [thumbBytes, { level: 0 }];
+    zipFiles['Metadata/thumbnail.png']       = pngStored;
+    zipFiles['Metadata/thumbnail_small.png'] = pngStored;
+    zipFiles['Metadata/plate_1.png']         = pngStored;
+    zipFiles['Metadata/plate_1_small.png']   = pngStored;
   }
   zipFiles['_rels/.rels']      = strToU8(relsXml);
   zipFiles['3D/3dmodel.model'] = modelBytes;
@@ -309,9 +375,14 @@ export async function export3MF(geometry, filename = 'textured.3mf', thumbnailDa
   const zipped = zipSync(zipFiles, { level: 1 });
 
   if (onProgress) onProgress(0.99, 'progress.done');
-  await new Promise(r => setTimeout(r, 0));
+  return zipped;
+}
 
-  triggerDownload(
+export async function export3MF(geometry, filename = 'textured.3mf', thumbnailDataUrl = null, onProgress = null) {
+  const posArr = geometry.attributes.position.array;
+  const zipped = await _run3mfInWorker({ mode: 'single', posArr, thumbnailDataUrl }, onProgress)
+    ?? await build3MFBytes(posArr, thumbnailDataUrl, onProgress);
+  return triggerDownload(
     zipped,
     filename,
     'application/octet-stream'
@@ -354,42 +425,21 @@ export function encodeTrianglePaint(toolId) {
  * @param {string} [filename]
  * @param {string} [thumbnailDataUrl]
  */
-export async function exportMultiColor3MF(geometry, triTools, palette, filename = 'textured_multicolor.3mf', thumbnailDataUrl = null, onProgress = null, options = null) {
-  if (options && options.multiVolume) {
-    return exportMultiVolume3MF(geometry, triTools, palette, filename, thumbnailDataUrl, onProgress);
-  }
+export async function buildMultiColor3MFBytes(posArr, triTools, palette, thumbnailDataUrl = null, onProgress = null) {
   const thumbBytes = decodeThumbnail(thumbnailDataUrl);
-  const enc = new TextEncoder();
-  const byteChunks = [];
-  let totalBytes = 0;
-  let pending = '';
-  const FLUSH_THRESHOLD = 1 << 20;
-
-  function flush() {
-    if (!pending) return;
-    const b = enc.encode(pending);
-    byteChunks.push(b);
-    totalBytes += b.length;
-    pending = '';
-  }
-  function emit(s) {
-    pending += s;
-    if (pending.length >= FLUSH_THRESHOLD) flush();
-  }
+  const { emit, toBytes } = createByteWriter();
 
   const fmt = (n) => {
     const r = Math.round(n * 1000) / 1000;
     return r === 0 ? '0' : String(r);
   };
 
-  const posArr = geometry.attributes.position.array;
   const triCount = (posArr.length / 9) | 0;
 
   if (onProgress) onProgress(0.82, 'progress.weldingMesh');
   await new Promise(r => setTimeout(r, 0));
 
   // Deduplicate vertices using TolerantPointMap (0.2 µm tolerance)
-  // Guarantees zero open edges across cut planes and grid boundaries without collapsing micro-facets
   const welder = new TolerantPointMap(0.0002);
   const triIdx = new Uint32Array(triCount * 3);
 
@@ -405,7 +455,6 @@ export async function exportMultiColor3MF(geometry, triTools, palette, filename 
 
   if (onProgress) onProgress(0.88, 'progress.building3mf');
   await new Promise(r => setTimeout(r, 0));
-
 
   emit(
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
@@ -433,11 +482,13 @@ export async function exportMultiColor3MF(geometry, triTools, palette, filename 
 
   emit('        </vertices>\n        <triangles>\n');
 
-  // Multi-material triangle classification with deduplication:
-  // Use BigInt bit-packing when possible to eliminate millions of heap string allocations
+  // Stream PrusaSlicer 3.0+ facet annotation JSON directly into UTF-8 chunks
+  // (avoids allocating millions of JS objects + giant JSON.stringify spike).
+  const facetJsonWriter = createByteWriter();
+  facetJsonWriter.emit('[{"mmSegmentationFacets":[');
+
   const seenFacesMulti = new Set();
   const canBitPack = vertCount < 2000000;
-  const mmSegmentationFacets = [];
   let validTriIdx = 0;
 
   for (let i = 0; i < triCount; i++) {
@@ -461,12 +512,14 @@ export async function exportMultiColor3MF(geometry, triTools, palette, filename 
     emit(
       `          <triangle v1="${v1}" v2="${v2}" v3="${v3}" slic3rpe:mmu_segmentation="${paintCode}" paint_color="${paintCode}"/>\n`
     );
-    mmSegmentationFacets.push({
-      triangle: validTriIdx,
-      dividing: paintCode
-    });
+    facetJsonWriter.emit(
+      (validTriIdx > 0 ? ',' : '') + `{"triangle":${validTriIdx},"dividing":"${paintCode}"}`
+    );
     validTriIdx++;
   }
+
+  facetJsonWriter.emit(`],"mmSegmentationFacetsVersion":1,"id":${volumeObjectId}}]`);
+  const facetsAnnotationBytes = facetJsonWriter.toBytes();
 
   emit('        </triangles>\n      </mesh>\n    </object>\n');
 
@@ -484,9 +537,6 @@ export async function exportMultiColor3MF(geometry, triTools, palette, filename 
   const cx = (minX + maxX) * 0.5;
   const cy = (minY + maxY) * 0.5;
 
-  // If the model is centered around the origin (typical for procedural and CAD meshes),
-  // offset it to standard build plate center (X=125, Y=125) so "Open Project" in PrusaSlicer
-  // lands cleanly in the middle of the bed without falling off or needing auto-arrange.
   let tx = 0, ty = 0, tz = 0;
   if (minX < 20 || minY < 20 || (minX < 0 && maxX > 0)) {
     tx = 125.0 - cx;
@@ -496,8 +546,6 @@ export async function exportMultiColor3MF(geometry, triTools, palette, filename 
     tz = -minZ;
   }
 
-  // Standard 3MF component hierarchy: Mesh (1) -> Volume (2) -> Object (3)
-  // Perfectly compatible across PrusaSlicer 3.x, PrusaSlicer 2.x, Bambu Studio, and OrcaSlicer
   emit(
     `    <object id="${volumeObjectId}" name="BumpMesh_Color">\n` +
     '      <components>\n' +
@@ -515,13 +563,7 @@ export async function exportMultiColor3MF(geometry, triTools, palette, filename 
     '  </build>\n' +
     '</model>\n'
   );
-  flush();
-
-  const modelBytes = new Uint8Array(totalBytes);
-  {
-    let off = 0;
-    for (const b of byteChunks) { modelBytes.set(b, off); off += b.length; }
-  }
+  const modelBytes = toBytes();
 
   // Bambu Studio & OrcaSlicer config
   const bambuConfigXml =
@@ -531,15 +573,6 @@ export async function exportMultiColor3MF(geometry, triTools, palette, filename 
     '    <metadata key="name" value="BumpMesh_Color"/>\n' +
     '  </object>\n' +
     '</config>\n';
-
-  // PrusaSlicer 3.0+ facet annotation json
-  const facetsAnnotationJson = JSON.stringify([
-    {
-      mmSegmentationFacets,
-      mmSegmentationFacetsVersion: 1,
-      id: volumeObjectId
-    }
-  ]);
 
   // Static package files
   let contentTypesXml =
@@ -570,25 +603,25 @@ export async function exportMultiColor3MF(geometry, triTools, palette, filename 
     '<Relationship Target="/Metadata/model_settings.config" Id="rel-5" Type="http://schemas.bambulab.com/package/2021/model_settings"/>\n' +
     '</Relationships>\n';
 
-  // Place metadata and thumbnails at the head of the zip matching standard entry order:
   const zipFiles = {
     '[Content_Types].xml': strToU8(contentTypesXml),
   };
 
   if (thumbBytes) {
-    zipFiles['Metadata/thumbnail.png']                       = thumbBytes;
-    zipFiles['Metadata/thumbnail_small.png']                 = thumbBytes;
-    zipFiles['Thumbnails/thumbnail.png']                     = thumbBytes;
-    zipFiles['Auxiliaries/.thumbnails/thumbnail_3mf.png']    = thumbBytes;
-    zipFiles['Auxiliaries/.thumbnails/thumbnail_middle.png'] = thumbBytes;
-    zipFiles['Auxiliaries/.thumbnails/thumbnail_small.png']  = thumbBytes;
-    zipFiles['Metadata/plate_1.png']                         = thumbBytes;
-    zipFiles['Metadata/plate_1_small.png']                   = thumbBytes;
+    const pngStored = [thumbBytes, { level: 0 }];
+    zipFiles['Metadata/thumbnail.png']                       = pngStored;
+    zipFiles['Metadata/thumbnail_small.png']                 = pngStored;
+    zipFiles['Thumbnails/thumbnail.png']                     = pngStored;
+    zipFiles['Auxiliaries/.thumbnails/thumbnail_3mf.png']    = pngStored;
+    zipFiles['Auxiliaries/.thumbnails/thumbnail_middle.png'] = pngStored;
+    zipFiles['Auxiliaries/.thumbnails/thumbnail_small.png']  = pngStored;
+    zipFiles['Metadata/plate_1.png']                         = pngStored;
+    zipFiles['Metadata/plate_1_small.png']                   = pngStored;
   }
 
   zipFiles['_rels/.rels']                              = strToU8(relsXml);
   zipFiles['Metadata/model_settings.config']           = strToU8(bambuConfigXml);
-  zipFiles['Metadata/Slic3r_facets_annotation.json']   = strToU8(facetsAnnotationJson);
+  zipFiles['Metadata/Slic3r_facets_annotation.json']   = facetsAnnotationBytes;
   zipFiles['3D/3dmodel.model']                         = modelBytes;
 
   if (onProgress) onProgress(0.93, 'progress.packaging3mf');
@@ -597,8 +630,16 @@ export async function exportMultiColor3MF(geometry, triTools, palette, filename 
   const zipped = zipSync(zipFiles, { level: 1 });
 
   if (onProgress) onProgress(0.99, 'progress.done');
-  await new Promise(r => setTimeout(r, 0));
+  return zipped;
+}
 
+export async function exportMultiColor3MF(geometry, triTools, palette, filename = 'textured_multicolor.3mf', thumbnailDataUrl = null, onProgress = null, options = null) {
+  if (options && options.multiVolume) {
+    return exportMultiVolume3MF(geometry, triTools, palette, filename, thumbnailDataUrl, onProgress);
+  }
+  const posArr = geometry.attributes.position.array;
+  const zipped = await _run3mfInWorker({ mode: 'multicolor', posArr, triTools, palette, thumbnailDataUrl }, onProgress)
+    ?? await buildMultiColor3MFBytes(posArr, triTools, palette, thumbnailDataUrl, onProgress);
   return triggerDownload(
     zipped,
     filename,
@@ -617,25 +658,9 @@ export async function exportMultiColor3MF(geometry, triTools, palette, filename 
  * `Metadata/Slic3r_PE_model.config` (PrusaSlicer / OrcaSlicer) and
  * `Metadata/model_settings.config` (Bambu Studio / OrcaSlicer).
  */
-export async function exportMultiVolume3MF(geometry, triTools, palette, filename = 'textured_multicolor.3mf', thumbnailDataUrl = null, onProgress = null) {
+export async function buildMultiVolume3MFBytes(posArr, triTools, palette, filename = 'textured_multicolor.3mf', thumbnailDataUrl = null, onProgress = null) {
   const thumbBytes = decodeThumbnail(thumbnailDataUrl);
-  const enc = new TextEncoder();
-  const byteChunks = [];
-  let totalBytes = 0;
-  let pending = '';
-  const FLUSH_THRESHOLD = 1 << 20;
-
-  function flush() {
-    if (!pending) return;
-    const b = enc.encode(pending);
-    byteChunks.push(b);
-    totalBytes += b.length;
-    pending = '';
-  }
-  function emit(s) {
-    pending += s;
-    if (pending.length >= FLUSH_THRESHOLD) flush();
-  }
+  const { emit, toBytes } = createByteWriter();
 
   const fmt = (n) => {
     const r = Math.round(n * 1000) / 1000;
@@ -643,7 +668,6 @@ export async function exportMultiVolume3MF(geometry, triTools, palette, filename
   };
   const xmlEsc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-  const posArr = geometry.attributes.position.array;
   const triCount = (posArr.length / 9) | 0;
 
   if (onProgress) onProgress(0.82, 'progress.weldingMesh');
@@ -816,13 +840,7 @@ export async function exportMultiVolume3MF(geometry, triTools, palette, filename
     '  </build>\n' +
     '</model>\n'
   );
-  flush();
-
-  const modelBytes = new Uint8Array(totalBytes);
-  {
-    let off = 0;
-    for (const b of byteChunks) { modelBytes.set(b, off); off += b.length; }
-  }
+  const modelBytes = toBytes();
 
   // PrusaSlicer / OrcaSlicer / SuperSlicer native per-volume extruder config
   let slic3rModelConfig =
@@ -888,14 +906,15 @@ export async function exportMultiVolume3MF(geometry, triTools, palette, filename
     '[Content_Types].xml': strToU8(contentTypesXml),
   };
   if (thumbBytes) {
-    zipFiles['Metadata/thumbnail.png']                       = thumbBytes;
-    zipFiles['Metadata/thumbnail_small.png']                 = thumbBytes;
-    zipFiles['Thumbnails/thumbnail.png']                     = thumbBytes;
-    zipFiles['Auxiliaries/.thumbnails/thumbnail_3mf.png']    = thumbBytes;
-    zipFiles['Auxiliaries/.thumbnails/thumbnail_middle.png'] = thumbBytes;
-    zipFiles['Auxiliaries/.thumbnails/thumbnail_small.png']  = thumbBytes;
-    zipFiles['Metadata/plate_1.png']                         = thumbBytes;
-    zipFiles['Metadata/plate_1_small.png']                   = thumbBytes;
+    const pngStored = [thumbBytes, { level: 0 }];
+    zipFiles['Metadata/thumbnail.png']                       = pngStored;
+    zipFiles['Metadata/thumbnail_small.png']                 = pngStored;
+    zipFiles['Thumbnails/thumbnail.png']                     = pngStored;
+    zipFiles['Auxiliaries/.thumbnails/thumbnail_3mf.png']    = pngStored;
+    zipFiles['Auxiliaries/.thumbnails/thumbnail_middle.png'] = pngStored;
+    zipFiles['Auxiliaries/.thumbnails/thumbnail_small.png']  = pngStored;
+    zipFiles['Metadata/plate_1.png']                         = pngStored;
+    zipFiles['Metadata/plate_1_small.png']                   = pngStored;
   }
 
   zipFiles['_rels/.rels']                    = strToU8(relsXml);
@@ -909,8 +928,13 @@ export async function exportMultiVolume3MF(geometry, triTools, palette, filename
   const zipped = zipSync(zipFiles, { level: 1 });
 
   if (onProgress) onProgress(0.99, 'progress.done');
-  await new Promise(r => setTimeout(r, 0));
+  return zipped;
+}
 
+export async function exportMultiVolume3MF(geometry, triTools, palette, filename = 'textured_multicolor.3mf', thumbnailDataUrl = null, onProgress = null) {
+  const posArr = geometry.attributes.position.array;
+  const zipped = await _run3mfInWorker({ mode: 'multivolume', posArr, triTools, palette, filename, thumbnailDataUrl }, onProgress)
+    ?? await buildMultiVolume3MFBytes(posArr, triTools, palette, filename, thumbnailDataUrl, onProgress);
   return triggerDownload(
     zipped,
     filename,

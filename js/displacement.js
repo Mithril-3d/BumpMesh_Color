@@ -447,7 +447,7 @@ export function applyDisplacementColor(geometry, imageData, imgWidth, imgHeight,
     // normals broadly aligned read ≈1; perfectly cancelling pairs read 0.
     // 0.5 is loose enough that a 90° cube edge (≈0.71) still uses the smooth
     // path, but a near-180° fold falls back to face-area zones.
-    if (settings.mappingMode === 6 /* MODE_CUBIC */) {
+    if (settings.mappingMode === 6 /* MODE_CUBIC */ && settings.colorSubMode !== 1 && settings.shadingSource !== 'curvature') {
       const md = Math.max(bounds.size.x, bounds.size.y, bounds.size.z, 1e-6);
       const relScale = scaleMmToRelative(6, settings, bounds);
       const rotRad = (settings.rotation ?? 0) * Math.PI / 180;
@@ -529,8 +529,9 @@ export function applyDisplacementColor(geometry, imageData, imgWidth, imgHeight,
 
       let multiColorInfo = null;
       let blendWeight = 1.0;
-      if (settings.shadingSource === 'curvature' && settings.curvatureLuminance) {
-        blendWeight = settings.curvatureLuminance[vid] ?? 0.5;
+      const curvAttr = geometry.attributes.curvatureAttr;
+      if (settings.shadingSource === 'curvature' && (curvAttr || settings.curvatureLuminance)) {
+        blendWeight = curvAttr ? curvAttr.getX(i) : (settings.curvatureLuminance[vid] ?? 0.5);
       } else if (shadingMode === 1 && palette.length >= 2) {
         const rgb = sampleRGBBilinear(imageData.data, imgWidth, imgHeight, u, v);
         const gamma = settings.interleavedGamma ?? 1.0;
@@ -564,8 +565,9 @@ export function applyDisplacementColor(geometry, imageData, imgWidth, imgHeight,
       );
     } else {
       let grey;
-      if (settings.shadingSource === 'curvature' && settings.curvatureLuminance) {
-        grey = settings.curvatureLuminance[vid] ?? 0.5;
+      const curvAttr = geometry.attributes.curvatureAttr;
+      if (settings.shadingSource === 'curvature' && (curvAttr || settings.curvatureLuminance)) {
+        grey = curvAttr ? curvAttr.getX(i) : (settings.curvatureLuminance[vid] ?? 0.5);
       } else if (uvResult.triplanar) {
         grey = 0;
         for (const s of uvResult.samples) {

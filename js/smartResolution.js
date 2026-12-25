@@ -91,6 +91,7 @@ function computeWorldPeriod(settings, bounds) {
 // closed-form K · area / edge² which underestimates by 3–7×.
 
 function simTri(a, b, c, T, memo, depth) {
+  if (!(T > 0)) return 1;
   // Sort descending: a ≥ b ≥ c.
   if (a < b) { const t = a; a = b; b = t; }
   if (b < c) { const t = b; b = c; c = t; }
@@ -101,7 +102,7 @@ function simTri(a, b, c, T, memo, depth) {
   const ka = Math.round((a / T) * 256);
   const kb = Math.round((b / T) * 256);
   const kc = Math.round((c / T) * 256);
-  const key = ka * 0x40000000 + kb * 0x10000 + kc;
+  const key = `${depth}_${ka}_${kb}_${kc}`;
   const cached = memo.get(key);
   if (cached !== undefined) return cached;
 
@@ -292,7 +293,7 @@ export function computeSmartResolution({ geometry, bounds, settings, texture }) 
   // budget.  Start from the closed-form equilateral-cover estimate, then
   // do up to 3 ratio corrections (sim count scales ~1/edge² so each step
   // multiplies edge by sqrt(predicted/budget) until it converges).
-  let budgetEdge = Math.sqrt((TRIS_PER_AREA_GEOM * surfaceArea) / Math.max(triBudget, 1));
+  let budgetEdge = Math.max(Math.sqrt((TRIS_PER_AREA_GEOM * surfaceArea) / Math.max(triBudget, 1)), 1e-4);
   for (let step = 0; step < 3; step++) {
     const simCount = simulateFromEdges(triEdges, budgetEdge);
     if (simCount <= triBudget) break;

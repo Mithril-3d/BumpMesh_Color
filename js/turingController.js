@@ -168,6 +168,10 @@ export function initTuringController({
       const { geometry: subGeo, faceParentId } = await subdivide(
         sourceGeo, targetEdge, null, faceWeights, { fast: true }
       );
+      if (panel.classList.contains('hidden')) {
+        subGeo.dispose();
+        return;
+      }
       console.log('[Turing] Subdivide done, subGeo vertices:', subGeo.attributes.position.count);
 
       // 2. Regularize slivers
@@ -179,6 +183,8 @@ export function initTuringController({
         console.log('[Turing] Regularize done, regGeo vertices:', regGeo.attributes.position.count);
       }
 
+      if (baseGeometry) baseGeometry.dispose();
+      if (workingGeometry && workingGeometry !== getMesh()?.geometry) workingGeometry.dispose();
       baseGeometry = regGeo;
       workingGeometry = regGeo.clone();
       originalBasePositions = new Float32Array(baseGeometry.attributes.position.array);
@@ -199,12 +205,14 @@ export function initTuringController({
         boundaryMargin: parseFloat(marginSlider?.value ?? 2.0),
       });
       simulator.setPreset(activePresetId);
-      // Synchronize slider values if custom wasn't tweaked
+      // Synchronize slider values so user tweaks are preserved
       const p = TURING_PRESETS[activePresetId];
       if (p) {
         simulator.feed = parseFloat(feedSlider.value) || p.feed;
         simulator.kill = parseFloat(killSlider.value) || p.kill;
       }
+      simulator.height = parseFloat(heightSlider.value) || simulator.height;
+      simulator.subSteps = parseInt(speedSlider.value, 10) || simulator.subSteps;
 
       // 4b. Map excluded vertices into simulator
       const exclAttr = workingGeometry.attributes.excludeWeight;
@@ -327,11 +335,15 @@ export function initTuringController({
     seedHint.style.display = clickSeedActive ? 'block' : 'none';
   });
 
-  randomSeedBtn.addEventListener('click', () => {
-    if (!simulator) return;
+  randomSeedBtn.addEventListener('click', async () => {
+    if (!simulator) {
+      await prepareMesh();
+      if (!simulator) return;
+    }
     const radius = parseFloat(seedRadiusSlider?.value) || 3.0;
     simulator.seedRandom(5, radius);
     updateDisplacementPreview();
+    if (!isPlaying) play();
   });
 
   resetBtn.addEventListener('click', () => {

@@ -262,6 +262,12 @@ export async function runExportPipeline(input, onEvent = () => {}, shouldAbort =
       ), 1));
     }
 
+    if (input.curvaturePerVertex) {
+      subdivided.setAttribute('curvatureAttr', new THREE.BufferAttribute(interpolateFromParents(
+        subdivided.attributes.position.array, faceParentId, input.positions, input.curvaturePerVertex
+      ), 1));
+    }
+
     const subTriCount = subdivided.attributes.position.count / 3;
     onEvent('displace', 0, { triCount: subTriCount });
     await yieldFrame();
@@ -303,7 +309,7 @@ export async function runExportPipeline(input, onEvent = () => {}, shouldAbort =
     // Capture the per-face exclusion mask before the subdivided mesh is freed.
     let lockedFaces = null;
     const ew = subdivided.attributes.excludeWeight;
-    if (ew && (settings.preserveUntextured || settings.colorSubMode === 0 || settings.colorSubMode === 1)) {
+    if (ew && (settings.preserveUntextured || settings.lockExcludedForColor)) {
       const triN = subdivided.attributes.position.count / 3;
       lockedFaces = new Uint8Array(triN);
       for (let t = 0; t < triN; t++) {

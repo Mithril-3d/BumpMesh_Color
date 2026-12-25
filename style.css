@@ -563,20 +563,22 @@ main {
   cursor: default;
 }
 .secret-mode-trigger {
-  background: none;
-  border: none;
-  padding: 0 4px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 5px;
   font-size: 12px;
   color: var(--text-muted);
-  opacity: 0.25;
+  opacity: 0.78;
   cursor: pointer;
-  transition: opacity 0.2s, color 0.2s, transform 0.2s;
+  transition: opacity 0.2s, color 0.2s, background 0.2s, transform 0.2s;
   line-height: 1;
 }
 .secret-mode-trigger:hover {
-  opacity: 0.9;
+  opacity: 1;
   color: var(--accent);
-  transform: scale(1.15);
+  background: rgba(255, 255, 255, 0.08);
+  transform: scale(1.06);
 }
 .secret-mode-trigger.active {
   opacity: 1;
@@ -1593,7 +1595,7 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
 .mesh-diagnostics.diag-corner-tr {
   bottom: auto;
   left: auto;
-  top: 14px;
+  top: 58px;
   right: 14px;
 }
 
@@ -5427,4 +5429,427 @@ body:has(main.sidebar-collapsed) .turing-panel {
     min-height: 30px;
     font-size: 12px;
   }
+}
+
+/* ── Sidebar Quick Jump Bar & Section Summary Badges ── */
+.sidebar-jump-bar {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 8px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex: 0 0 auto;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.sidebar-jump-bar::-webkit-scrollbar { display: none; }
+.jump-bar-btn {
+  flex: 1 0 auto;
+  padding: 3px 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+  white-space: nowrap;
+}
+.jump-bar-btn:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+.panel-section.jump-flash {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -2px;
+  transition: outline-color 0.4s;
+}
+.section-summary-badge {
+  margin-left: auto;
+  margin-right: 6px;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 6px;
+  max-width: 135px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Sticky Footer Inline Resolution Bar ── */
+.export-footer-res-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.footer-res-summary {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.footer-smart-res-btn {
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.footer-smart-res-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.footer-smart-res-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ── Mask Paint Floating Viewport Toolbar ── */
+.mask-floating-bar {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  background: rgba(18, 22, 30, 0.9);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(6px);
+}
+.mask-floating-bar.hidden { display: none; }
+.mask-floating-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  padding-right: 4px;
+  border-right: 1px solid var(--border);
+}
+.mask-floating-btn {
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.mask-floating-btn.is-eraser {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: #ef4444;
+  color: #fca5a5;
+}
+.mask-floating-done {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* ── Rotate ±90° Quick Buttons & Inline Angle Badge ── */
+.rotate-quick-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 3px;
+  margin-top: 6px;
+}
+.rotate-quick-btn {
+  padding: 3px 2px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.rotate-quick-btn:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+.inline-angle-badge {
+  margin-left: 4px;
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.inline-angle-badge:hover {
+  border-color: var(--accent);
+}
+
+/* ── 2-Button Export Footer with Single-Tool Format Popover ── */
+.export-buttons--two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.export-single-wrap {
+  position: relative;
+  display: flex;
+}
+.export-single-wrap > .export-btn {
+  width: 100%;
+}
+.export-single-menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.35);
+}
+.export-single-menu.hidden {
+  display: none;
+}
+.export-menu-item {
+  width: 100%;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--text);
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.export-menu-item:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.export-menu-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ── Viewport Top-Right Quick Icon Toolbar (SurfCraft-style) ── */
+.vp-quick-tools {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: none;
+}
+.vp-quick-btn-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+}
+.vp-quick-btn {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+.vp-quick-btn:hover {
+  color: var(--text);
+  background: var(--surface2);
+}
+.vp-quick-btn.active {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.vp-rotate-popover {
+  width: 152px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+}
+.vp-rotate-popover.hidden { display: none; }
+.vp-rotate-axis-row {
+  display: grid;
+  grid-template-columns: 18px 1fr 1fr;
+  align-items: center;
+  gap: 4px;
+}
+.vp-axis-tag {
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+.vp-axis-x { color: #f87171; }
+.vp-axis-y { color: #4ade80; }
+.vp-axis-z { color: #60a5fa; }
+.vp-rotate-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-top: 2px;
+}
+.vp-pop-btn {
+  padding: 4px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.vp-pop-btn:hover { border-color: var(--accent); }
+.vp-pop-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* ── Viewport Mouse-Friendly Scale Popover ── */
+.vp-scale-popover {
+  width: 232px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+}
+.vp-scale-popover.hidden { display: none; }
+.vp-scale-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.vp-scale-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+}
+.vp-scale-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.vp-pop-icon-btn {
+  width: 24px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  cursor: pointer;
+  opacity: 0.65;
+}
+.vp-pop-icon-btn.active {
+  opacity: 1;
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface2));
+}
+.vp-scale-presets {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 3px;
+}
+.vp-scale-preset-btn {
+  padding: 3px 2px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.vp-scale-preset-btn:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+.vp-scale-axis-row {
+  display: grid;
+  grid-template-columns: 14px 20px 1fr 20px 38px;
+  align-items: center;
+  gap: 4px;
+}
+.vp-scale-step-btn {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text);
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.vp-scale-step-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.vp-scale-slider {
+  width: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.vp-scale-val {
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--text);
 }

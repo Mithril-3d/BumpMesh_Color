@@ -21,38 +21,59 @@ const MAX_FILE_SIZE = 500 * 1024 * 1024; // 500 MB, same guard as the other load
 // importStep is synchronous inside the worker, so a job can only be cancelled
 // by terminating the worker; the next import then boots a fresh one.
 let _worker = null;
+let _bootPromise = null;
 let _activeJob = null; // { reject } of the in-flight import
+let _estimateTimer = null;
+
+function _clearEstimateTimer() {
+  if (_estimateTimer !== null) {
+    clearTimeout(_estimateTimer);
+    _estimateTimer = null;
+  }
+}
 
 function _bootWorker() {
-  return new Promise((resolve, reject) => {
+  if (_worker) return Promise.resolve(_worker);
+  if (_bootPromise) return _bootPromise;
+  _bootPromise = new Promise((resolve, reject) => {
     let w;
     try {
       w = new Worker(new URL('./stepWorker.js', import.meta.url), { type: 'module' });
     } catch (err) {
+      _bootPromise = null;
       reject(err);
       return;
     }
-    const fail = (msg) => { try { w.terminate(); } catch {} reject(new Error(msg)); };
+    const fail = (msg) => {
+      _bootPromise = null;
+      try { w.terminate(); } catch {}
+      reject(new Error(msg));
+    };
     const timer = setTimeout(() => fail('STEP worker init timeout'), 30000);
     w.onmessage = (e) => {
       if (e.data && e.data.type === 'ready') {
         clearTimeout(timer);
         w.onmessage = null;
         w.onerror = null;
+        _worker = w;
+        _bootPromise = null;
         resolve(w);
       }
     };
     w.onerror = (e) => { clearTimeout(timer); fail((e && e.message) || 'STEP worker failed to load'); };
   });
+  return _bootPromise;
 }
 
 /** Terminate any in-flight STEP import (rejects its promise with .stepCancelled). */
 export function cancelStepImport() {
+  _clearEstimateTimer();
   if (!_activeJob) return;
   const err = new Error('STEP import cancelled');
   err.stepCancelled = true;
   try { _worker.terminate(); } catch {}
   _worker = null;
+  _bootPromise = null;
   const job = _activeJob;
   _activeJob = null;
   job.reject(err);
@@ -66,17 +87,23 @@ export function cancelStepImport() {
  */
 export async function estimateStep(text) {
   if (_activeJob) return null;
+  let w;
   try {
-    if (!_worker) _worker = await _bootWorker();
+    w = await _bootWorker();
   } catch {
     return null;
   }
-  const w = _worker;
+  if (_activeJob || w !== _worker) return null;
+  _clearEstimateTimer();
   return new Promise((resolve) => {
-    const timer = setTimeout(() => { w.onmessage = null; resolve(null); }, 15000);
+    _estimateTimer = setTimeout(() => {
+      _estimateTimer = null;
+      if (!_activeJob && w === _worker) w.onmessage = null;
+      resolve(null);
+    }, 15000);
     w.onmessage = (e) => {
       if (e.data && e.data.type === 'estimate') {
-        clearTimeout(timer);
+        _clearEstimateTimer();
         w.onmessage = null;
         resolve(e.data);
       }
@@ -95,8 +122,8 @@ export async function loadSTEPText(text, { settings = { preset: 'standard' }, on
   // A drop while a previous STEP import is still tessellating supersedes it.
   cancelStepImport();
 
-  if (!_worker) _worker = await _bootWorker();
-  const w = _worker;
+  const w = await _bootWorker();
+  _clearEstimateTimer();
 
   const result = await new Promise((resolve, reject) => {
     _activeJob = { reject };

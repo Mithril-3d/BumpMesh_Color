@@ -792,7 +792,7 @@ const vertexColorGLSL = /* glsl */`
             comp = 1.0 + 0.35 * (4.0 * exposure * (1.0 - exposure));
           }
 
-          float stroke = max(0.01, (interleavedConvex + interleavedConcave) > 0.0 ? (interleavedConvex + interleavedConcave) : interleavedWeaveAmp);
+          float stroke = max(0.01, interleavedWeaveAmp > 0.0 ? interleavedWeaveAmp : (interleavedConvex + interleavedConcave));
 
           if (!isToolWeave) {
             float flatMul = (interleavedProfileMode == 5) ? interleavedFlatAmpScale : 1.0;
@@ -860,7 +860,7 @@ const vertexColorGLSL = /* glsl */`
           }
 
           bool isToolWeave = ((interleavedToolWeaveMask & (1 << activeK)) != 0);
-          float stroke = max(0.01, (interleavedConvex + interleavedConcave) > 0.0 ? (interleavedConvex + interleavedConcave) : interleavedWeaveAmp);
+          float stroke = max(0.01, interleavedWeaveAmp > 0.0 ? interleavedWeaveAmp : (interleavedConvex + interleavedConcave));
           if (!isToolWeave) {
             float flatMul = (interleavedProfileMode == 5) ? interleavedFlatAmpScale : 1.0;
             return -interleavedConcave + stroke * flatMul * exposure;
@@ -994,9 +994,12 @@ const fragmentColorGLSL = /* glsl */`
         int neighborK = int(mod(float(abs(neighborIdx)), float(interleavedToolCount)));
 
         // Protrusion weight: wave peaks (B=1.0) bias towards the active tool, troughs (B=0.0) towards neighbor
-        vec3 weaveColor = mix(interleavedPalette[neighborK], interleavedPalette[activeK], B);
+        float ampFactor = clamp(interleavedWeaveAmp / 0.60, 0.0, 1.5);
+        float Bvis = mix(0.5, B, clamp(ampFactor, 0.0, 1.0));
+        vec3 weaveColor = mix(interleavedPalette[neighborK], interleavedPalette[activeK], Bvis);
+        float weaveBlend = clamp(0.15 + 0.55 * min(1.0, ampFactor), 0.15, 0.80);
 
-        return mix(baseCol, weaveColor, 0.65);
+        return mix(baseCol, weaveColor, weaveBlend);
       }
 
       return mix(baseCol, interleavedPalette[activeK], 0.35);
@@ -1017,6 +1020,7 @@ const vertexShader = /* glsl */`
   attribute vec4  layerMask;      // per-layer user mask (0 = excluded, 1 = textured, between = soft brush)
   attribute vec4  layerFalloff;   // per-layer boundary falloff (0 at a mask edge → 1 beyond the falloff distance)
   attribute float boundaryMaskTypeAttr;
+  attribute float curvatureAttr;
 
   varying vec3  vModelPos;    // ORIGINAL model-space position → UV computation in fragment
   varying vec3  vModelNormal; // model-space face normal       → stable UV blending
@@ -1028,6 +1032,7 @@ const vertexShader = /* glsl */`
   varying vec2  vMeshUV;
   varying float vAngleMask;   // angle mask (hard per-face)
   varying float vMaskType;    // boundary mask type (0 = user mask, 1 = angle mask)
+  varying float vCurvature;
 
   #include <clipping_planes_pars_vertex>
 
@@ -1051,6 +1056,7 @@ const vertexShader = /* glsl */`
     vLayerFalloff = layerFalloff;
     vAngleMask    = angleMask;
     vMaskType     = boundaryMaskTypeAttr;
+    vCurvature    = curvatureAttr;
 
 #if USE_DISP == 1
     if (useDisplacement == 1) {
@@ -1058,7 +1064,7 @@ const vertexShader = /* glsl */`
       float h;
     #if USE_COLOR == 1 && USE_INTERLEAVED == 1
       if (colorSubMode == 1) {
-        h = computeColorHeightAtPoint(position, safeN, safeN, 0.0, wDisp);
+        h = computeColorHeightAtPoint(position, safeN, safeN, curvatureAttr, wDisp);
       } else {
         h = compositeHeight(position, safeN, safeN, wDisp);
       }
@@ -1111,6 +1117,7 @@ const fragmentShader = /* glsl */`
   varying vec2  vMeshUV;
   varying float vAngleMask;
   varying float vMaskType;
+  varying float vCurvature;
 
   #include <clipping_planes_pars_fragment>
 
@@ -1197,7 +1204,14 @@ const fragmentShader = /* glsl */`
     }
   #endif
     if (suppressTextureBump) {
-      coverSum = clamp(w.x, 0.0, 1.0);
+      float c0 = w.x * stampCover(0, vModelPos, vModelNormal);
+      coverSum = c0;
+    #if SINGLE_LAYER == 0
+      if (layerCount > 1) { float c1 = w.y * stampCover(1, vModelPos, vModelNormal); coverSum = layerAdd[1] == 1 ? coverSum + c1 : coverSum * (1.0 - c1) + c1; }
+      if (layerCount > 2) { float c2 = w.z * stampCover(2, vModelPos, vModelNormal); coverSum = layerAdd[2] == 1 ? coverSum + c2 : coverSum * (1.0 - c2) + c2; }
+      if (layerCount > 3) { float c3 = w.w * stampCover(3, vModelPos, vModelNormal); coverSum = layerAdd[3] == 1 ? coverSum + c3 : coverSum * (1.0 - c3) + c3; }
+    #endif
+      coverSum = clamp(coverSum, 0.0, 1.0);
     } else {
       bumpLayer(0, PN, w.x, dhx, dhy, coverSum);
     #if SINGLE_LAYER == 0
@@ -1245,7 +1259,7 @@ const fragmentShader = /* glsl */`
     // lighting as a colour blend so masked areas keep the same glossy look.
     vec3 tealBase      = vec3(0.22, 0.68, 0.68);
   #if USE_COLOR == 1
-    vec3 baseColor     = (useColorTexture == 1) ? computeColorAtPoint(vModelPos, PN, vModelNormal, 0.0, w) : tealBase;
+    vec3 baseColor     = (useColorTexture == 1) ? computeColorAtPoint(vModelPos, PN, vModelNormal, vCurvature, w) : tealBase;
   #else
     vec3 baseColor     = tealBase;
   #endif
@@ -1580,11 +1594,14 @@ function _fallbackDepthTexture() {
   return t;
 }
 
+let _fallbackData = null;
 function createFallbackDataTexture() {
+  if (_fallbackData) return _fallbackData;
   const data = new Float32Array(4);
   const t = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat, THREE.FloatType);
   t.minFilter = THREE.NearestFilter;
   t.magFilter = THREE.NearestFilter;
   t.needsUpdate = true;
+  _fallbackData = t;
   return t;
 }

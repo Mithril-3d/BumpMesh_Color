@@ -116,7 +116,7 @@ export function assignToolsToTriangles(
         const t = excludedTriangles[k];
         if (px < t.minX || px > t.maxX || py < t.minY || py > t.maxY || pz < t.minZ || pz > t.maxZ) continue;
         if (tmpNormal.dot(t.n) < 0.85) continue;
-        if (Math.abs(tmpNormal.dot(tmpCentroid) - t.planeD) > 0.4) continue;
+        if (Math.abs(t.n.dot(tmpCentroid) - t.planeD) > 0.4) continue;
         if (isPointInTri(tmpCentroid, t.a, t.b, t.c, t.n)) {
           isMasked = true;
           break;
@@ -158,7 +158,7 @@ export function assignToolsToTriangles(
             const t = pl.excludedTriangles[k];
             if (px < t.minX || px > t.maxX || py < t.minY || py > t.maxY || pz < t.minZ || pz > t.maxZ) continue;
             if (tmpNormal.dot(t.n) < 0.85) continue;
-            if (Math.abs(tmpNormal.dot(tmpCentroid) - t.planeD) > 0.4) continue;
+            if (Math.abs(t.n.dot(tmpCentroid) - t.planeD) > 0.4) continue;
             if (isPointInTri(tmpCentroid, t.a, t.b, t.c, t.n)) {
               layerMasked = true;
               break;

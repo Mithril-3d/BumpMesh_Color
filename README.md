@@ -1,6 +1,6 @@
 # BumpMesh_Color
 
-[![Latest Release](https://img.shields.io/badge/version-v2.2.0-blue.svg?style=flat-square)](CHANGELOG.md)
+[![Latest Release](https://img.shields.io/badge/version-v2.4.0-blue.svg?style=flat-square)](CHANGELOG.md)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-green.svg?style=flat-square)](LICENSE)
 
 > 🚀 **Live Web App:** [**https://mithril-3d.github.io/BumpMesh_Color/**](https://mithril-3d.github.io/BumpMesh_Color/)  
@@ -212,6 +212,11 @@ Then open `http://localhost:8080` in your browser. All processing still runs 100
   - **3MF Non-Printable Volume Filtering & UI Polish**:
     - Excluded slicer helper volumes (negative volumes, modifiers, support blockers) when importing PrusaSlicer / Bambu Studio 3MF files, suppressed stray texture bump artifacts in non-texture interleaved modes, unified sidebar typography & monochrome SVG icons, and moved Color & Multi-Tool right below Displacement Map.
 
+- **v2.4.0 (Minor Release - 2026-12-25)**:
+  - **Faster 3MF Loading & Web Worker 3MF Export (`stlLoader.js`, `exporter.js`, `export3mfWorker.js`)**: Direct text-scan parser for 3MF `<vertex>`/`<triangle>` blocks (bypassing heavy `DOMParser` node trees), dedicated Web Worker for 3MF welding/XML/ZIP packaging with zero-copy `Transferable` return, streaming facet JSON generation, and uncompressed (`level: 0`) PNG thumbnail storage.
+  - **Viewport Quick Toolbar & Streamlined Export UX (`index.html`, `style.css`, `main.js`)**: Added top-right floating icon toolbar for Rotate (`±90°` popover + gizmo), mouse-friendly Scale (`50%–200%` presets, sliders, `±5%` steppers, wheel scrub), Place on Face, and Fit Camera; consolidated export footer into 2 buttons (`1-Tool Export (STL/3MF)` + `Export Multi-Tool 3MF`); shortened export filenames with mode-aware tags (`_filament_2T.3mf`, `_curvature_2T.3mf`); added sidebar quick-jump bar, collapsed state persistence, inline footer resolution bar, and mobile-friendly mask paint floating toolbar.
+  - **Comprehensive Bug Fixes**: Fixed single-color 3MF missing `</Relationships>` tag, end-to-end Curvature shading (WebGL preview, subdivided export interpolation, BFS queue, weave exposure), real-time halftone wave pitch/amplitude preview updates, STEP timeout hang, RGBA vertex-color OBJ/DAE crash, exclusion plane-normal check, and more (see [CHANGELOG.md](./CHANGELOG.md)).
+
 - **v2.0.4 (Patch Release - 2026-11-22)**:
   - **Multi-Island & Concave Contour Support in Halftone Weave (`weaveTubeGenerator.js`)**:
     - Upgraded `generateWeaveRubberBandTube()` from single-ray polar sampling to closed contour-loop stitching + 2D Ear-Clipping bottom/top capping, allowing complex shapes with **multiple islands** (e.g. cat ears, animal legs) and **concave contours** (e.g. C-shaped coiled koi) to print cleanly without bridging ears or filling cavities with solid discs.
@@ -359,7 +364,7 @@ Then open `http://localhost:8080` in your browser. All processing still runs 100
 
 # 日本語ドキュメント (Japanese)
 
-[![最新安定版](https://img.shields.io/badge/バージョン-v2.2.0--最新安定版-blue.svg?style=flat-square)](CHANGELOG.md)
+[![最新安定版](https://img.shields.io/badge/バージョン-v2.4.0--最新安定版-blue.svg?style=flat-square)](CHANGELOG.md)
 [![ライセンス: AGPL-3.0](https://img.shields.io/badge/ライセンス-AGPL--3.0-green.svg?style=flat-square)](LICENSE)
 
 > 🚀 **ブラウザで今すぐ使う (Web App):** [**https://mithril-3d.github.io/BumpMesh_Color/**](https://mithril-3d.github.io/BumpMesh_Color/)  
@@ -571,6 +576,11 @@ python -m http.server 8080
     - パレットの色チップをクリックしてフィラメント色を自由に変更可能に。ディスプレイスメントマップ一覧の左上に「テクスチャ削除」タイルを追加し、テクスチャなしでも多色フィラメント／モデルの凹凸モードをそのまま利用可能に。
   - **3MF非造形ボリューム除外・プレビューバンプ修正・UIブラッシュアップ**:
     - PrusaSlicer / Bambu Studio 3MF 読込時の負のボリューム・モディファイア等の混入を除外。非テクスチャ交互積層時の不要なテクスチャバンプ重畳を解消し、サイドバー見出しサイズ統一・モノクロSVGアイコン化・Color & Multi-Tool の配置最適化を実施。
+
+- **v2.4.0 (マイナーリリース - 2026-12-25)**:
+  - **3MF 読み込み・出力の大幅高速化＆Web Worker 化 (`stlLoader.js`, `exporter.js`, `export3mfWorker.js`)**: 3MF の `<vertex>` / `<triangle>` を DOM 非経由で高速抽出するテキスト走査パーサを導入。3MF 出力（ウェルド・XML生成・ZIP圧縮）を専用 Web Worker 化し、ストリーム JSON 出力・PNG 無圧縮格納（`level: 0`）でフリーズ解消＆高速化。
+  - **ビューポート右上クイックツールバー＆エクスポート2ボタン統合 (`index.html`, `style.css`, `main.js`)**: プレビュー右上に回転（ギズモ＆`±90°`）・マウス完結スケール調整（プリセット／スライダー／`±5%`／ホイール）・面合わせ・カメラフィットのアイコンバーを追加。出力フッターを「1ツールで出力 (STL/3MF) ▾」＋「Export Multi-Tool 3MF」の2ボタンに統合し、PrusaSlicer 転送エラーを防ぐ短縮ファイル名（`_filament_2T.3mf` / `_curvature_2T.3mf` 等）へ刷新。サイドバーのクイックジャンプバー・開閉状態保存・スマホ対応マスクバーも追加。
+  - **多数の重要バグ修正**: 単色3MFの `</Relationships>` 欠落、Curvature（自動陰影）のプレビュー〜エクスポート〜ウィーブ横断修正、ハーフトーン波ピッチ・振幅のリアルタイムプレビュー反映、STEP インポートの永久ハング、RGBA 頂点カラー読込クラッシュ、除外面法線判定ミス等を一括修正（詳細は [CHANGELOG.md](./CHANGELOG.md) 参照）。
 
 - **v2.0.4 (パッチリリース - 2026-11-22)**:
   - **ハーフトーン編み（輪ゴム積層）の複数島・凹輪郭（C字形状）完全対応 (`weaveTubeGenerator.js`)**:

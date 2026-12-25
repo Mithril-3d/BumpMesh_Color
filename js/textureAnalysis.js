@@ -48,15 +48,16 @@ export function analyzeTexture(imageData) {
   let sharpCount = 0;
   let pixelCount = 0;
 
-  // Central differences on the red channel; skip the 1-pixel border.
+  // Central differences on Rec.709 luminance; skip the 1-pixel border.
+  const lum = (idx) => 0.2126 * data[idx] + 0.7152 * data[idx + 1] + 0.0722 * data[idx + 2];
   for (let y = 1; y < height - 1; y++) {
     const rowOff = y * stride;
     for (let x = 1; x < width - 1; x++) {
       const i = rowOff + x * 4;
-      const left  = data[i - 4];
-      const right = data[i + 4];
-      const up    = data[i - stride];
-      const down  = data[i + stride];
+      const left  = lum(i - 4);
+      const right = lum(i + 4);
+      const up    = lum(i - stride);
+      const down  = lum(i + stride);
       const dx = (right - left) * 0.5;
       const dy = (down  - up)   * 0.5;
       const mag = Math.sqrt(dx * dx + dy * dy);

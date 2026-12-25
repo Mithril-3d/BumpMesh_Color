@@ -58,7 +58,7 @@ export function runFastDiagnostics(adjData, triCount) {
   return {
     openEdges: adjData.openEdgeCount,
     nonManifoldEdges: adjData.nonManifoldEdgeCount,
-    shellCount: countShells(adjData.adjacency, triCount),
+    shellCount: adjData.shellCount ?? countShells(adjData.adjacency, triCount),
   };
 }
 
@@ -122,17 +122,29 @@ async function findIntersectingTriangles(geometry, token) {
     minZ[t] = Math.min(az, bz, cz); maxZ[t] = Math.max(az, bz, cz);
   }
 
-  // Determine grid cell size from median AABB extent
+  // Determine grid cell size from median AABB extent, clamped by model diagonal
+  // to prevent degenerate or mixed-scale meshes from exploding cell counts.
+  let gMinX = Infinity, gMaxX = -Infinity;
+  let gMinY = Infinity, gMaxY = -Infinity;
+  let gMinZ = Infinity, gMaxZ = -Infinity;
   const extents = new Float32Array(triCount);
   for (let t = 0; t < triCount; t++) {
+    if (minX[t] < gMinX) gMinX = minX[t]; if (maxX[t] > gMaxX) gMaxX = maxX[t];
+    if (minY[t] < gMinY) gMinY = minY[t]; if (maxY[t] > gMaxY) gMaxY = maxY[t];
+    if (minZ[t] < gMinZ) gMinZ = minZ[t]; if (maxZ[t] > gMaxZ) gMaxZ = maxZ[t];
     extents[t] = Math.max(maxX[t] - minX[t], maxY[t] - minY[t], maxZ[t] - minZ[t]);
   }
   extents.sort();
-  const cellSize = Math.max(extents[triCount >> 1] * 2, 1e-6);
+  const modelDiag = Math.hypot(gMaxX - gMinX, gMaxY - gMinY, gMaxZ - gMinZ) || 1;
+  const minCellSize = Math.max(modelDiag / 256, 1e-4);
+  const cellSize = Math.max(extents[triCount >> 1] * 2, minCellSize);
   const invCell = 1 / cellSize;
 
-  // Insert triangles into spatial grid (each triangle may span multiple cells)
+  // Insert triangles into spatial grid (large triangles spanning too many cells
+  // go to overflowTris to avoid OOM / main-thread freeze).
+  const MAX_CELLS_PER_TRI = 64;
   const grid = new Map();
+  const overflowTris = [];
   const cellKey = (ix, iy, iz) => `${ix}_${iy}_${iz}`;
 
   for (let t = 0; t < triCount; t++) {
@@ -142,15 +154,24 @@ async function findIntersectingTriangles(geometry, token) {
     const ix1 = Math.floor(maxX[t] * invCell);
     const iy1 = Math.floor(maxY[t] * invCell);
     const iz1 = Math.floor(maxZ[t] * invCell);
-    for (let ix = ix0; ix <= ix1; ix++) {
-      for (let iy = iy0; iy <= iy1; iy++) {
-        for (let iz = iz0; iz <= iz1; iz++) {
-          const k = cellKey(ix, iy, iz);
-          let list = grid.get(k);
-          if (!list) { list = []; grid.set(k, list); }
-          list.push(t);
+    const spanCells = (ix1 - ix0 + 1) * (iy1 - iy0 + 1) * (iz1 - iz0 + 1);
+    if (spanCells > MAX_CELLS_PER_TRI) {
+      overflowTris.push(t);
+    } else {
+      for (let ix = ix0; ix <= ix1; ix++) {
+        for (let iy = iy0; iy <= iy1; iy++) {
+          for (let iz = iz0; iz <= iz1; iz++) {
+            const k = cellKey(ix, iy, iz);
+            let list = grid.get(k);
+            if (!list) { list = []; grid.set(k, list); }
+            list.push(t);
+          }
         }
       }
+    }
+    if ((t & 4095) === 4095) {
+      await yieldFrame();
+      if (token.get() !== startToken) return -1;
     }
   }
 
@@ -160,36 +181,40 @@ async function findIntersectingTriangles(geometry, token) {
   let pairsTested = 0;
   const intersectFaces = new Set();
 
+  const testPair = async (tA, tB) => {
+    const a = Math.min(tA, tB), b = Math.max(tA, tB);
+    const pairKey = a * triCount + b;
+    if (testedPairs.has(pairKey)) return true;
+    testedPairs.add(pairKey);
+    if (sharesVertex(a, b)) return true;
+    if (minX[a] > maxX[b] || minX[b] > maxX[a] ||
+        minY[a] > maxY[b] || minY[b] > maxY[a] ||
+        minZ[a] > maxZ[b] || minZ[b] > maxZ[a]) return true;
+    if (trianglesIntersectSAT(pos, a, b)) {
+      intersectCount++;
+      intersectFaces.add(a);
+      intersectFaces.add(b);
+    }
+    if (++pairsTested % 10000 === 0) {
+      await yieldFrame();
+      if (token.get() !== startToken) return false;
+    }
+    return true;
+  };
+
   for (const [, tris] of grid) {
     for (let i = 0; i < tris.length; i++) {
       for (let j = i + 1; j < tris.length; j++) {
-        const tA = tris[i], tB = tris[j];
-        const a = Math.min(tA, tB), b = Math.max(tA, tB);
-        const pairKey = a * triCount + b;
-
-        if (testedPairs.has(pairKey)) continue;
-        testedPairs.add(pairKey);
-
-        // Skip triangles sharing any vertex (topological neighbors)
-        if (sharesVertex(a, b)) continue;
-
-        // AABB overlap test
-        if (minX[a] > maxX[b] || minX[b] > maxX[a] ||
-            minY[a] > maxY[b] || minY[b] > maxY[a] ||
-            minZ[a] > maxZ[b] || minZ[b] > maxZ[a]) continue;
-
-        // SAT triangle-triangle intersection
-        if (trianglesIntersectSAT(pos, a, b)) {
-          intersectCount++;
-          intersectFaces.add(a);
-          intersectFaces.add(b);
-        }
-
-        if (++pairsTested % 10000 === 0) {
-          await yieldFrame();
-          if (token.get() !== startToken) return -1; // aborted
-        }
+        if (!(await testPair(tris[i], tris[j]))) return -1;
       }
+    }
+  }
+
+  for (let i = 0; i < overflowTris.length; i++) {
+    const tA = overflowTris[i];
+    for (let tB = 0; tB < triCount; tB++) {
+      if (tA === tB) continue;
+      if (!(await testPair(tA, tB))) return -1;
     }
   }
 

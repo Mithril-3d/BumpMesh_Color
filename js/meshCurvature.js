@@ -129,7 +129,7 @@ export function computeMeshCurvatureShading(geometry, options = {}) {
   const rawCurvature = new Float32Array(uniqueCount);
   const visitedTag = new Int32Array(uniqueCount);
   let visitToken = 0;
-  const queue = new Int32Array(Math.min(10000, uniqueCount + 10));
+  const queue = new Int32Array(Math.min(10000, Math.max(1, uniqueCount)));
 
   let maxAbsCurv = 1e-4;
 
@@ -151,7 +151,7 @@ export function computeMeshCurvatureShading(geometry, options = {}) {
     let sumScore = 0;
     let sumWeight = 0;
 
-    while (qHead < qTail && qTail < queue.length - 20) {
+    while (qHead < qTail) {
       const curr = queue[qHead++];
       const nbrs = adj[curr];
       for (let k = 0; k < nbrs.length; k++) {
@@ -169,7 +169,7 @@ export function computeMeshCurvatureShading(geometry, options = {}) {
         const dist = Math.hypot(dx, dy, dz);
 
         if (dist <= R) {
-          queue[qTail++] = v;
+          if (qTail < queue.length) queue[qTail++] = v;
 
           // Projection along vertex normal
           const h = dx * unx + dy * uny + dz * unz;

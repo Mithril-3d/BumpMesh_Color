@@ -473,9 +473,11 @@ function checkFlipped(positions, vfHead, slotFace, slotNext, faces, vc, vo, npx,
     const nny = nuz*nvx - nux*nvz;
     const nnz = nux*nvy - nuy*nvx;
     // Squared-dot flip test (avoids sqrt + division)
+    const nnLen2 = nnx*nnx + nny*nny + nnz*nnz;
+    if (nnLen2 <= 1e-24) return true; // reject zero-area degenerate triangle
     const rawDot = onx*nnx + ony*nny + onz*nnz;
     if (rawDot < 0) return true;
-    if (rawDot * rawDot < FLIP_DOT_SQ * (onx*onx+ony*ony+onz*onz) * (nnx*nnx+nny*nny+nnz*nnz)) return true;
+    if (rawDot * rawDot < FLIP_DOT_SQ * (onx*onx+ony*ony+onz*onz) * nnLen2) return true;
   }
   return false;
 }

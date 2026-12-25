@@ -46,6 +46,7 @@ export function countEdgeDefects(geometry, Q = 1e4) {
   for (let i = 0; i < n * 3; i++) {
     id[i] = vmap.getOrSet(p[i*3], p[i*3+1], p[i*3+2], vmap.size);
   }
+  const stride = vmap.size + 1;
   const ec = new Map();
   for (let t = 0; t < n; t++) {
     const a = id[t*3], b = id[t*3+1], c = id[t*3+2];
@@ -53,7 +54,7 @@ export function countEdgeDefects(geometry, Q = 1e4) {
     const tri = [a, b, c];
     for (let e = 0; e < 3; e++) {
       const x = tri[e], y = tri[(e+1)%3];
-      const key = x < y ? x * 4294967296 + y : y * 4294967296 + x;
+      const key = x < y ? x * stride + y : y * stride + x;
       ec.set(key, (ec.get(key) || 0) + 1);
     }
   }
@@ -142,7 +143,8 @@ export function resolveTJunctions(geometry, opts = {}) {
     }
   }
 
-  const ekey = (a, b) => (a < b ? a * 4294967296 + b : b * 4294967296 + a);
+  const stride = vx.length + 1;
+  const ekey = (a, b) => (a < b ? a * stride + b : b * stride + a);
 
   for (let iter = 0; iter < maxIters; iter++) {
     // Edge → adjacent-face count + sample.
@@ -155,7 +157,7 @@ export function resolveTJunctions(geometry, opts = {}) {
     const bverts = new Set();
     for (const [k, c] of eCount) {
       if (c !== 1) continue;
-      const b = k % 4294967296, a = (k - b) / 4294967296;
+      const b = k % stride, a = (k - b) / stride;
       bverts.add(a); bverts.add(b);
     }
     if (bverts.size === 0) break;

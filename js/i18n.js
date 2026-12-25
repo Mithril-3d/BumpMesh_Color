@@ -48,7 +48,7 @@ async function _loadLang(lang) {
     return true;
   } catch (err) {
     console.error(`[i18n] Failed to load language "${lang}":`, err);
-    _cache[lang] = {};
+    delete _cache[lang];
     return false;
   }
 }
@@ -107,7 +107,7 @@ export async function setLang(lang) {
   }
 
   _currentLang = lang;
-  localStorage.setItem('stlt-lang', lang);
+  try { localStorage.setItem('stlt-lang', lang); } catch {}
   document.documentElement.setAttribute('data-lang', lang);
   document.documentElement.setAttribute('lang', lang);
 
@@ -154,7 +154,8 @@ export function applyTranslations() {
  * of text. The caller should surface a visible warning in this case.
  */
 export async function initLang() {
-  const saved   = localStorage.getItem('stlt-lang');
+  let saved = null;
+  try { saved = localStorage.getItem('stlt-lang'); } catch {}
   const browser = navigator.language.split('-')[0];
 
   if (saved && TRANSLATIONS[saved]) {
