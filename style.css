@@ -5611,6 +5611,22 @@ body:has(main.sidebar-collapsed) .turing-panel {
 }
 .export-single-wrap > .export-btn {
   width: 100%;
+  background: var(--surface2);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  font-weight: 500;
+  box-shadow: none;
+}
+.export-single-wrap > .export-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--surface2) 70%, var(--accent) 12%);
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--border) 50%, var(--accent) 50%);
+}
+.export-single-wrap > .export-btn.export-btn-primary {
+  background: var(--accent);
+  color: #fff;
+  border-color: transparent;
+  font-weight: 600;
 }
 .export-single-menu {
   position: absolute;
