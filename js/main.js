@@ -60,7 +60,7 @@ import {
 import { sliceMeshWatertight, applyLayerAlignedDisplacement } from './layerSlicing.js?v=20261225_01';
 import { generateSublayerStaircaseMesh } from './sublayerSlicing.js?v=20261205_03';
 import { generateWeaveRubberBandTube } from './weaveTubeGenerator.js?v=20261225_01';
-import { sampleRGBBilinear } from './displacement.js?v=20261225_01';
+import { sampleRGBBilinear } from './displacement.js?v=20261225_02';
 import { buildAdjacency, bucketFill,
          buildExclusionOverlayGeo, buildFaceWeights } from './exclusion.js?v=20260908d';
 import { buildSoftExclusion, softPaintedFaces } from './softMask.js';
@@ -8740,9 +8740,9 @@ async function handleExport(format = 'stl') {
       curvaturePerVertex: (currentCurvatureResult && interleavedSettings.shadingSource === 'curvature')
         ? currentCurvatureResult.vertexLuminance
         : null,
-      imageData: pipeInputs ? pipeInputs.imageData : exportEntry.imageData,
-      imgWidth: pipeInputs ? pipeInputs.imgWidth : exportEntry.width,
-      imgHeight: pipeInputs ? pipeInputs.imgHeight : exportEntry.height,
+      imageData: (pipeInputs && pipeInputs.imageData) ? pipeInputs.imageData : exportEntry.imageData,
+      imgWidth: (pipeInputs && pipeInputs.imageData) ? pipeInputs.imgWidth : exportEntry.width,
+      imgHeight: (pipeInputs && pipeInputs.imageData) ? pipeInputs.imgHeight : exportEntry.height,
       layers: pipeInputs?.layers || null,
       settings: effectiveSettings,
       bounds: currentBounds,

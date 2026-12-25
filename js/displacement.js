@@ -28,6 +28,11 @@ import { getLayerIndex, getInterleavedToolAtLayer, computeLouverDisplacement, co
  * @returns {THREE.BufferGeometry}  new non-indexed geometry with displaced positions
  */
 export function applyDisplacementColor(geometry, imageData, imgWidth, imgHeight, settings, bounds, onProgress) {
+  if (!imageData || !imageData.data) {
+    imageData = { data: new Uint8ClampedArray([255, 255, 255, 255]) };
+    imgWidth = 1;
+    imgHeight = 1;
+  }
   const posAttr = geometry.attributes.position;
   const nrmAttr = geometry.attributes.normal;
   const count   = posAttr.count;
