@@ -347,7 +347,7 @@ export default {
   "license.forkNotice": "<strong>フォークおよび免責事項:</strong> BumpMesh_Color は <a href=\"https://x.com/Mithril_MEX\" target=\"_blank\" rel=\"noopener\">@Mithril_MEX</a> による独立したコミュニティ改変版です。CNC Kitchen（Stefan Hermann氏）は本フォークに関与しておらず、<strong>サポートは提供していません</strong>。不具合やお問い合わせはすべて @Mithril_MEX 宛にお願いいたします。",
 
   // Color & Multi-Tool Translations
-  "color.sectionTitle": "Color & Multi-Tool",
+  "color.sectionTitle": "カラー・マルチツール",
   "color.enabled": "有効",
   "color.tabQuantize": "カラー量子化",
   "color.tabLayerBlend": "交互積層 (振り重ね)",
